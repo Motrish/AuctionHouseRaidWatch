@@ -67,8 +67,11 @@ window.WH={Types:{ITEM:3},dataEnv:{CLASSICPLUS:16},Tooltips:{
   await page.goto(base+'/');await page.locator('[data-chart-item="13444"]').hover();await live.waitFor({state:'visible'});
   await checkStandalone();
   await page.keyboard.press('Escape');await live.waitFor({state:'hidden'});
-  await page.setViewportSize({width:390,height:844});await page.goto(base+'/items?category=Potions');
-  await item(13444).hover();await live.waitFor({state:'visible'});await checkStandalone();
+  await page.setViewportSize({width:390,height:844});await page.goto(base+'/items?q=13444');
+  await page.mouse.move(1,1);await item(13444).scrollIntoViewIfNeeded();
+  // The app intentionally dismisses tooltips on scrolling. Let queued scroll events settle first.
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await item(13444).hover();await live.waitFor({state:'visible',timeout:12000});await checkStandalone();
   await page.keyboard.press('Escape');await live.waitFor({state:'hidden'});
   console.log('Wowhead primary, Forever/DE, EN fallback, local fallback, sandbox and native selection checked.');
  }finally{await browser.close()}
