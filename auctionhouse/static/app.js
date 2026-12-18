@@ -46,18 +46,41 @@ if(analyze){const status=document.getElementById("analysis-status");const queue=
 // Accessible hover/focus tooltips stay above scroll containers; all upstream text is inserted as text.
 document.querySelectorAll(".wow-icon img").forEach(img=>{const fallback=()=>{img.hidden=true;};img.addEventListener("error",fallback);if(img.complete&&!img.naturalWidth)fallback();});
 const tooltip=document.createElement("div");tooltip.className="item-tooltip";tooltip.id="item-tooltip";tooltip.setAttribute("role","tooltip");tooltip.hidden=true;document.body.append(tooltip);
-let tooltipTarget=null;
-function hideTooltip(){tooltipTarget?.removeAttribute("aria-describedby");tooltipTarget=null;tooltip.hidden=true;}
+let tooltipTarget=null,whFrame=null,whDelay=null,whTimeout=null;
+function clearWowhead(){clearTimeout(whDelay);clearTimeout(whTimeout);whFrame?.remove();whFrame=null;tooltip.classList.remove("wowhead-live");delete tooltip.dataset.wowheadLocale;}
+function hideTooltip(){clearWowhead();tooltipTarget?.removeAttribute("aria-describedby");tooltipTarget=null;tooltip.hidden=true;}
+function loadWowhead(target){
+  if(!target.dataset.wowheadUrl)return;
+  whDelay=setTimeout(()=>{
+    if(tooltipTarget!==target||tooltip.hidden)return;
+    const frame=document.createElement("iframe");frame.className="wowhead-frame";
+    frame.setAttribute("sandbox","allow-scripts");frame.setAttribute("referrerpolicy","no-referrer");
+    frame.setAttribute("aria-hidden","true");frame.tabIndex=-1;frame.title="Wowhead Forever";
+    frame.src=target.dataset.wowheadUrl;whFrame=frame;tooltip.prepend(frame);
+    whTimeout=setTimeout(clearWowhead,10000);
+  },160);
+}
+window.addEventListener("message",event=>{
+  const data=event.data;
+  // Opaque origin + exact active WindowProxy. No HTML, URLs, API calls or credentials cross this boundary.
+  if(!whFrame||event.source!==whFrame.contentWindow||event.origin!=="null"||data?.type!=="raidwatch-wowhead")return;
+  if(data.state==="unavailable"){clearWowhead();positionTooltip();return;}
+  if(data.state!=="ready"||!Number.isFinite(data.height)||data.height<1||data.height>1600||![0,3].includes(data.locale))return;
+  clearTimeout(whTimeout);whFrame.style.height=Math.ceil(Math.min(data.height,Math.max(100,window.innerHeight-110)))+"px";
+  tooltip.classList.add("wowhead-live");tooltip.dataset.wowheadLocale=String(data.locale);positionTooltip();
+});
 function showTooltip(target){
   let data;try{data=JSON.parse(target.dataset.itemTooltip);}catch{return;}
-  if(tooltipTarget!==target)hideTooltip();tooltipTarget=target;tooltip.replaceChildren();
+  if(tooltipTarget===target&&!tooltip.hidden)return;
+  hideTooltip();tooltipTarget=target;tooltip.replaceChildren();
+  const fallback=document.createElement("div");fallback.className="local-tooltip-content";tooltip.append(fallback);
   const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true);if(icon){icon.querySelectorAll("img").forEach(img=>img.addEventListener("error",()=>img.hidden=true));heading.append(icon);}
-  const name=document.createElement("strong");name.textContent=data.name;heading.append(name);tooltip.append(heading);
-  const add=(value,cls)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;tooltip.append(p);};
+  const name=document.createElement("strong");name.textContent=data.name;heading.append(name);fallback.append(heading);
+  const add=(value,cls)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;(cls==="tooltip-price"?tooltip:fallback).append(p);};
   add([data.quality,data.category,"Item #"+data.id].filter(Boolean).join(" · "),"tooltip-meta");
   if(Array.isArray(data.lines)&&data.lines.length)data.lines.forEach(line=>add(line));else add("Keine Spielbeschreibung verfügbar.","tooltip-meta");
   if(data.price&&data.price!=="—")add("Marktpreis: "+data.price,"tooltip-price");
-  tooltip.hidden=false;target.setAttribute("aria-describedby",tooltip.id);positionTooltip();
+  tooltip.hidden=false;target.setAttribute("aria-describedby",tooltip.id);positionTooltip();loadWowhead(target);
 }
 function positionTooltip(){if(!tooltipTarget||tooltip.hidden)return;if(tooltipTarget.hidden){hideTooltip();return;}const r=tooltipTarget.getBoundingClientRect();const gap=9;const w=tooltip.offsetWidth,h=tooltip.offsetHeight;tooltip.style.left=Math.max(10,Math.min(r.left,window.innerWidth-w-10))+"px";tooltip.style.top=Math.max(10,Math.min(r.bottom+gap+h<=window.innerHeight?r.bottom+gap:r.top-gap-h,window.innerHeight-h-10))+"px";}
 document.querySelectorAll("[data-item-tooltip]").forEach(el=>{el.addEventListener("pointerenter",e=>{if(e.pointerType!=="touch")showTooltip(el);});el.addEventListener("pointerleave",()=>{if(document.activeElement!==el&&tooltipTarget===el)hideTooltip();});el.addEventListener("focus",()=>showTooltip(el));el.addEventListener("blur",()=>{if(tooltipTarget===el)hideTooltip();});});

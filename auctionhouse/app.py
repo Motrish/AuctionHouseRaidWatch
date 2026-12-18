@@ -15,14 +15,23 @@ def create_app(settings=None):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        category_labels=CATEGORY_LABELS,category_symbols=CATEGORY_SYMBOLS,representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        wowhead_tooltips=s.wowhead_tooltips,category_labels=CATEGORY_LABELS,category_symbols=CATEGORY_SYMBOLS,representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     @app.after_request
     def headers(response):
-        response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: "+" ".join("https://"+host for host in MEDIA_HOSTS)+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        # Only the sandboxed, read-only tooltip document can execute Wowhead's code.
+        if request.endpoint=="wowhead_tooltip" and response.status_code==200:
+            response.headers["Content-Security-Policy"]=("default-src 'none'; script-src 'self' https://wow.zamimg.com; "
+                "style-src 'self' 'unsafe-inline' https://wow.zamimg.com; "
+                "img-src data: https://wow.zamimg.com https://static.zamimg.com; font-src https://wow.zamimg.com https://static.zamimg.com; "
+                "connect-src https://nether.wowhead.com https://www.wowhead.com; object-src 'none'; base-uri 'none'; "
+                "frame-src 'none'; frame-ancestors 'self'; form-action 'none'; sandbox allow-scripts")
+            response.headers["X-Frame-Options"]="SAMEORIGIN"
+        else:
+            response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: "+" ".join("https://"+host for host in MEDIA_HOSTS)+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; frame-src "+("'self'" if s.wowhead_tooltips else "'none'")
+            response.headers["X-Frame-Options"]="DENY"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["Referrer-Policy"]="no-referrer"
-        response.headers["X-Frame-Options"]="DENY"
         if not request.path.startswith("/static/"):
             response.headers["Cache-Control"]="no-store"
         return response
@@ -40,6 +49,13 @@ def create_app(settings=None):
     def is_fresh(shot):
         return bool(shot and shot["observed_at"]>=now()-timedelta(hours=2) and
                     (not shot["source_at"] or shot["source_at"]>=now()-timedelta(hours=2)))
+
+    @app.get("/tooltip/wowhead/<int:item_id>")
+    def wowhead_tooltip(item_id):
+        if not s.wowhead_tooltips or item_id not in catalog:
+            abort(404)
+        # No market data, session identifiers, credentials or application scripts in the frame.
+        return render_template("wowhead_tooltip.html",item_id=item_id,locale=3 if s.item_locale=="de_DE" else 0)
 
     @app.get("/healthz")
     def health():

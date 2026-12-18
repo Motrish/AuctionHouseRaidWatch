@@ -1,4 +1,4 @@
-# AuctionHouseRaidWatch · v0.1.3 Preview
+# AuctionHouseRaidWatch · v0.1.4 Preview
 
 Eigenständiges WoW-Forever-Marktdashboard für Raid-Verbrauchsgüter; spätere native Guildwatch-Integration vorbereitet. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
 
@@ -38,7 +38,15 @@ Die Oberfläche und KI-Berichte sind deutsch. `WOW_ITEM_LOCALE=de_DE` ist der St
 
 Marktübersicht: Kategorien und Gegenstände als Icon-Buttons mit deutschen Namen, einzeln auswählbar. Suche, Kategorie und Item lassen sich kombinieren; „Alle Gegenstände“ hebt den Itemfilter auf. Die Gegenstandsdetailseite bleibt über den Item-Link erreichbar. Der Preisverlauf im Dashboard verwendet ebenfalls Kategorie- und Item-Buttons statt Dropdowns.
 
-Der Worker lädt Original-Icon-URLs über `/data/wow/media/item/{id}` und lokalisierte Beschreibungen/Qualität über `/data/wow/item/{id}` aus dem statischen Forever-Namespace; beide Antworten werden auf die angefragte ID geprüft. Bis zu zwölf Gegenstände alle fünf Minuten, Kategorievertreter bevorzugt. Tooltip-Daten werden separat in PostgreSQL gespeichert; die Erweiterung ist additiv. Bei fehlenden Medien oder Spielbeschreibungen bleiben neutrale Platzhalter bzw. Kataloginformationen sichtbar. Die Bilder werden ausschließlich von zugelassenen offiziellen Blizzard-CDNs geladen (keine Browser-API-Keys, keine fremden Tooltip-Skripte). Original-URLs und Beschreibungen hängen von der tatsächlichen Forever-API ab. Der Fortschritt wird in der Systemdiagnose angezeigt.
+Der Worker lädt Original-Icon-URLs über `/data/wow/media/item/{id}` und lokalisierte Beschreibungen/Qualität über `/data/wow/item/{id}` aus dem statischen Forever-Namespace; beide Antworten werden auf die angefragte ID geprüft. Bis zu zwölf Gegenstände alle fünf Minuten, Kategorievertreter bevorzugt. Tooltip-Daten werden separat in PostgreSQL gespeichert; die Erweiterung ist additiv. Bei fehlenden Medien oder Spielbeschreibungen bleiben neutrale Platzhalter bzw. Kataloginformationen sichtbar. Die Bilder werden ausschließlich von zugelassenen offiziellen Blizzard-CDNs geladen (keine Browser-API-Keys). Original-URLs und Beschreibungen hängen von der tatsächlichen Forever-API ab. Der Fortschritt wird in der Systemdiagnose angezeigt.
+
+### Wowhead Forever (primär)
+
+Standardmäßig zeigt die App beim Überfahren oder Tastaturfokus das offizielle Wowhead-Widget im isolierten Tooltip-Fenster. Die Datenumgebung wird explizit auf Forever (16) gesetzt. Bei `WOW_ITEM_LOCALE=de_DE` wird zuerst Deutsch, dann Englisch innerhalb derselben Forever-Datenbank versucht. Der eigene lokale Tooltip ist sofort verfügbar und bleibt bei nicht geladenem Skript, unbekannten IDs, blockiertem Netzwerk oder Widget-Fehler sichtbar. Item-Icons und Filter bleiben eigenständig; kein API- oder KI-Aufruf wird durch Hover ausgelöst.
+
+Die Integration nutzt [Wowheads offiziellen Tooltip-Loader](https://www.wowhead.com/forever/tooltips) und dessen inline Tooltip-Renderer. Externe Skripte und Inline-Stile sind nur in einem separaten, opaken `sandbox=allow-scripts`-Iframe mit eigener restriktiver CSP gestattet. Das Hauptdokument bleibt bei `script-src 'self'`; keine Anwendungsdaten, Zugangsdaten oder privilegierten Aktionen werden an das Widget übergeben. Nachrichten aus dem Frame sind auf Darstellungsstatus, Größe und Sprache beschränkt. Der Browser kontaktiert erst beim Tooltip die Wowhead-CDNs/Datenschnittstellen; Drittanbieter erhalten dabei insbesondere IP-Adresse und angefragte Item-ID, aber der HTTP-Referrer wird unterdrückt. `WOWHEAD_TOOLTIPS_ENABLED=false` in `.env` schaltet die externe Einbettung vollständig ab; lokale Tooltips bleiben aktiv. Eine neue `.env` ist für das Upgrade nicht erforderlich.
+
+Der optionale Live-Browsertest prüft einen klassischen Verbrauchsgegenstand und einen Forever-spezifischen Verbrauchsgegenstand; die deterministischen CI-Tests prüfen die Einbettung und Fallbacks auch ohne Netzwerk. Der externe Widget-Renderer ist nicht unter unserer Kontrolle; bei Änderungen bleibt der lokale Tooltip erhalten.
 
 ## KI
 
