@@ -53,7 +53,15 @@ def localized_catalog(c,s,catalog):
     visuals=c.execute("SELECT item_id,icon_url,tooltip FROM item_visual_metadata WHERE region=%s AND locale=%s",(s.region,s.item_locale)).fetchall()
     for row in visuals:
         if row["item_id"] in result:
-            result[row["item_id"]].update(icon_url=safe_icon_url(row["icon_url"]),tooltip=row["tooltip"])
+            entry=result[row["item_id"]]
+            blizzard_icon=safe_icon_url(row["icon_url"])
+            # The pinned, ID-verified Forever graphic is available from the first render.
+            # A separately verified Blizzard image is an alternative if the CDN is unavailable.
+            if entry.get("icon_url"):
+                entry["icon_fallback_url"]=blizzard_icon
+            else:
+                entry["icon_url"]=blizzard_icon
+            entry["tooltip"]=row["tooltip"]
     return result
 
 def overview(c,s,catalog):

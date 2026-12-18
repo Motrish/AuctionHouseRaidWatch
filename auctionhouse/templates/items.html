@@ -5,12 +5,12 @@
 <section class="panel market-filters">
 <form method="get" class="filters"><label>Suche<input name="q" value="{{q}}" placeholder="Itemname oder ID"></label>{% if category %}<input type="hidden" name="category" value="{{category}}">{% endif %}<button>Filtern</button><a href="/items">Zurücksetzen</a></form>
 <div class="filter-group"><h2>Kategorien</h2><div class="filter-tiles" aria-label="Kategorien">
-<a class="filter-tile {{'active' if not category else ''}}" href="{{url_for('items',q=q)}}" {% if not category %}aria-current="true"{% endif %}><span class="wow-icon" aria-hidden="true">▦</span>Alle Kategorien</a>
-{% for cat in categories %}<a class="filter-tile {{'active' if category==cat else ''}}" href="{{url_for('items',category=cat,q=q)}}" {% if category==cat %}aria-current="true"{% endif %}>{{item_icon(representatives.get(cat,{}),cat)}}<span>{{category_labels.get(cat,cat)}}</span></a>{% endfor %}
+<a class="filter-tile {{'active' if not category else ''}}" href="{{url_for('items',q=q)}}" {% if not category %}aria-current="true"{% endif %}>{{item_icon(all_filter_icon)}}Alle Kategorien</a>
+{% for cat in categories %}<a class="filter-tile {{'active' if category==cat else ''}}" href="{{url_for('items',category=cat,q=q)}}" {% if category==cat %}aria-current="true"{% endif %}>{{item_icon(representatives.get(cat,{}))}}<span>{{category_labels.get(cat,cat)}}</span></a>{% endfor %}
 </div></div>
 <div class="filter-group"><h2>Gegenstände</h2><div class="filter-tiles item-tiles" aria-label="Gegenstände">
-<a class="filter-tile {{'active' if not selected else ''}}" href="{{url_for('items',category=category,q=q)}}" {% if not selected %}aria-current="true"{% endif %}><span class="wow-icon" aria-hidden="true">▦</span>Alle Gegenstände</a>
-{% for r in item_choices %}<a class="filter-tile {{'active' if selected==r.item_id else ''}}" href="{{url_for('items',category=category,q=q,item=r.item_id)}}" {% if selected==r.item_id %}aria-current="true"{% endif %} {{item_tooltip(r)}}>{{item_icon(r)}}<span>{{r.name}}</span></a>{% endfor %}
+<a class="filter-tile {{'active' if not selected else ''}}" href="{{url_for('items',category=category,q=q)}}" {% if not selected %}aria-current="true"{% endif %}>{{item_icon(all_filter_icon)}}Alle Gegenstände</a>
+{% for r in item_choices %}<a class="filter-tile item-choice" data-item-active="{{'true' if not selected or selected==r.item_id else 'false'}}" href="{{url_for('items',category=category,q=q,item=r.item_id)}}" {% if selected==r.item_id %}aria-current="true"{% endif %} {{item_tooltip(r)}}>{{item_icon(r)}}<span>{{r.name}}</span></a>{% endfor %}
 </div></div>
 </section>
 <section class="panel"><div class="section-head"><h2>{{rows|length}} Gegenstände</h2>{% if selected %}<a href="{{url_for('item',item_id=selected)}}">Itemdetails öffnen</a>{% endif %}</div>{{row_table(rows,fresh)}}</section>{% endblock %}

@@ -9,7 +9,7 @@ from auctionhouse.blizzard import Blizzard
 from auctionhouse.catalog import load_catalog,present_catalog
 from auctionhouse.config import load
 from auctionhouse.http import TransportError
-from auctionhouse.item_visuals import safe_icon_url,tooltip_metadata,representative_rows
+from auctionhouse.item_visuals import safe_icon_url,tooltip_metadata,representative_rows,FOREVER_ICONS,forever_icon_url,CATEGORY_REPRESENTATIVES
 
 ICON='https://render.worldofwarcraft.com/eu/icons/56/inv_potion_76.jpg'
 
@@ -22,7 +22,7 @@ class ItemFilterTests(unittest.TestCase):
     def setUp(self):
         self.rows=[{**entry,'item_id':i,'market':None,'minimum':None,'units':0,'signal':'insufficient','delta':None,'samples':0} for i,entry in present_catalog(load_catalog(),'de_DE').items()]
         row=next(r for r in self.rows if r['item_id']==13444)
-        row.update(icon_url=ICON,tooltip={'quality':'Gewöhnlich','lines':['Test <script>alert(1)</script>']})
+        row.update(icon_fallback_url=ICON,tooltip={'quality':'Gewöhnlich','lines':['Test <script>alert(1)</script>']})
         conn=Mock(); conn.execute.return_value.fetchall.return_value=[]
         @contextmanager
         def connect(_): yield conn
@@ -47,7 +47,7 @@ class ItemFilterTests(unittest.TestCase):
             r=self.client.get('/items?q='+query);self.assertEqual(self.table_items(r.data),['/items/13444'])
         tags=Markup(r.data).tags
         payload=[json.loads(v['data-item-tooltip']) for _,v in tags if 'data-item-tooltip' in v]
-        self.assertTrue(any(x['id']==13444 and x['icon']==ICON and x['lines']==['Test <script>alert(1)</script>'] for x in payload))
+        self.assertTrue(any(x['id']==13444 and x['icon']==forever_icon_url(13444) and x['lines']==['Test <script>alert(1)</script>'] for x in payload))
         self.assertNotIn(b'<script>alert(1)</script>',r.data)
         self.assertIn('https://render.worldofwarcraft.com',r.headers['Content-Security-Policy'])
     def test_dashboard_picker_and_details(self):
@@ -60,7 +60,9 @@ class ItemFilterTests(unittest.TestCase):
         page=self.client.get('/items?category=Potions&item=13444')
         csp=page.headers['Content-Security-Policy']
         self.assertIn("script-src 'self';",csp)
-        self.assertNotIn('zamimg.com',csp)
+        directives={part.split()[0]:part.split()[1:] for part in csp.split(';') if part.strip()}
+        self.assertIn('https://wow.zamimg.com',directives['img-src'])
+        self.assertFalse(any('zamimg.com' in value for key,values in directives.items() if key!='img-src' for value in values))
         self.assertNotIn('unsafe-inline',csp)
         self.assertIn('frame-src \'self\'',csp)
         self.assertEqual(page.headers['X-Frame-Options'],'DENY')
@@ -84,6 +86,29 @@ class ItemFilterTests(unittest.TestCase):
         self.assertNotIn(b'data-wowhead-url=',disabled.get('/items?q=13444').data)
         self.assertEqual(disabled.get('/tooltip/wowhead/13444').status_code,404)
         self.assertIn("frame-src 'none'",disabled.get('/items').headers['Content-Security-Policy'])
+    def test_forever_icons_complete_and_filter_state(self):
+        catalog=load_catalog()
+        self.assertEqual(set(map(int,FOREVER_ICONS)),set(catalog)|{4496})
+        for i,entry in catalog.items():
+            self.assertEqual(FOREVER_ICONS[str(i)]['name'],entry['name'])
+            self.assertRegex(forever_icon_url(i),r'^https://wow\.zamimg\.com/images/wow/icons/large/[a-z0-9_-]+\.jpg$')
+        self.assertIsNone(forever_icon_url(999999999))
+        self.assertEqual(representative_rows(self.rows)['Food']['item_id'],18254)
+        response=self.client.get('/items?category=Food')
+        tags=Markup(response.data).tags
+        choices=[v for t,v in tags if t=='a' and 'item-choice' in v.get('class','')]
+        self.assertEqual(len(choices),3)
+        self.assertTrue(all(v['data-item-active']=='true' for v in choices))
+        self.assertNotIn(b'icon-fallback',response.data)
+        self.assertIn(forever_icon_url(4496).encode(),response.data)
+        for i in CATEGORY_REPRESENTATIVES.values():
+            self.assertIn(forever_icon_url(i).encode(),response.data)
+        selected=self.client.get('/items?category=Food&item=18254')
+        choices=[v for t,v in Markup(selected.data).tags if t=='a' and 'item-choice' in v.get('class','')]
+        self.assertEqual([v['data-item-active'] for v in choices].count('true'),1)
+        self.assertIn('item=18254',next(v['href'] for v in choices if v['data-item-active']=='true'))
+        self.assertEqual(self.table_items(selected.data),['/items/18254'])
+
     def test_media_validation_and_localized_tooltip(self):
         for invalid in ('http://render.worldofwarcraft.com/eu/icons/56/a.jpg','https://render.worldofwarcraft.com.evil.example/eu/icons/56/a.jpg','https://render.worldofwarcraft.com@evil.example/eu/icons/56/a.jpg','https://render.worldofwarcraft.com/eu/icons/56/a.svg','https://render.worldofwarcraft.com/eu/icons/56/a.jpg?token=x','https://render.worldofwarcraft.com:443/eu/icons/56/a.jpg'):
             self.assertIsNone(safe_icon_url(invalid))

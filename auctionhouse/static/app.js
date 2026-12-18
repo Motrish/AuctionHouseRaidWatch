@@ -33,7 +33,7 @@ if(canvas){
   if(picker){
     const categories=[...picker.querySelectorAll("[data-chart-category]")], choices=[...picker.querySelectorAll("[data-chart-item]")];
     const selectedLabel=document.querySelector("[data-chart-selected]");
-    function choose(b,refresh=true){if(!b)return;item=Number(b.dataset.chartItem);choices.forEach(x=>x.setAttribute("aria-pressed",String(x===b)));if(selectedLabel)selectedLabel.textContent=b.querySelector("span:last-child")?.textContent||"";if(refresh)load();}
+    function choose(b,refresh=true){if(!b)return;item=Number(b.dataset.chartItem);choices.forEach(x=>{x.setAttribute("aria-pressed",String(x===b));x.dataset.itemActive=String(x===b);});if(selectedLabel)selectedLabel.textContent=b.querySelector("span:last-child")?.textContent||"";if(refresh)load();}
     categories.forEach(b=>b.addEventListener("click",()=>{const category=b.dataset.chartCategory;categories.forEach(x=>x.setAttribute("aria-pressed",String(x===b)));choices.forEach(x=>x.hidden=Boolean(category)&&x.dataset.category!==category);const visible=choices.filter(x=>!x.hidden);if(!visible.some(x=>Number(x.dataset.chartItem)===item))choose(visible[0]);}));
     choices.forEach(b=>b.addEventListener("click",()=>choose(b)));
     choose(choices.find(b=>Number(b.dataset.chartItem)===item)||choices.find(b=>!b.hidden),false);
@@ -44,7 +44,16 @@ const analyze=document.getElementById("analyze");
 if(analyze){const status=document.getElementById("analysis-status");const queue=async()=>{analyze.disabled=true;try{const r=await fetch("/api/v1/items/"+Number(analyze.dataset.item)+"/analysis",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw Error();status.textContent="Analyse eingeplant. Ergebnisse werden nach Verarbeitung beim Neuladen angezeigt.";}catch{status.textContent="Analyse nicht verfügbar.";analyze.disabled=false;}};analyze.addEventListener("click",queue);queue();}
 
 // Accessible hover/focus tooltips stay above scroll containers; all upstream text is inserted as text.
-document.querySelectorAll(".wow-icon img").forEach(img=>{const fallback=()=>{img.hidden=true;};img.addEventListener("error",fallback);if(img.complete&&!img.naturalWidth)fallback();});
+function prepareIcon(img){
+  const fallback=()=>{
+    const alternative=img.dataset.fallbackSrc;
+    if(alternative){delete img.dataset.fallbackSrc;img.src=alternative;return;}
+    img.hidden=true;
+  };
+  img.addEventListener("error",fallback);
+  if(img.complete&&!img.naturalWidth&&!img.hidden)fallback();
+}
+document.querySelectorAll(".wow-icon img").forEach(prepareIcon);
 const tooltip=document.createElement("div");tooltip.className="item-tooltip";tooltip.id="item-tooltip";tooltip.setAttribute("role","tooltip");tooltip.hidden=true;document.body.append(tooltip);
 let tooltipTarget=null,whFrame=null,whDelay=null,whTimeout=null;
 function clearWowhead(){clearTimeout(whDelay);clearTimeout(whTimeout);whFrame?.remove();whFrame=null;}
@@ -82,7 +91,7 @@ function showTooltip(target){
   if(tooltipTarget===target)return;
   hideTooltip();tooltipTarget=target;tooltip.replaceChildren();
   const fallback=document.createElement("div");fallback.className="local-tooltip-content";tooltip.append(fallback);
-  const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true);if(icon){icon.querySelectorAll("img").forEach(img=>img.addEventListener("error",()=>img.hidden=true));heading.append(icon);}
+  const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true);if(icon){icon.querySelectorAll("img").forEach(prepareIcon);heading.append(icon);}
   const name=document.createElement("strong");name.textContent=data.name;heading.append(name);fallback.append(heading);
   const add=(value,cls)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;(cls==="tooltip-price"?tooltip:fallback).append(p);};
   add([data.quality,data.category,"Item #"+data.id].filter(Boolean).join(" · "),"tooltip-meta");

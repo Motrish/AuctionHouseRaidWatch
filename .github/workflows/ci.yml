@@ -52,6 +52,16 @@ jobs:
       - name: Live Wowhead Forever probe (external availability)
         continue-on-error: true
         run: node tests/browser_wowhead_live.cjs
+      - name: Live Forever icon probe (external availability)
+        continue-on-error: true
+        run: node tests/browser_icons_live.cjs
+      - name: Upload item filter screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: icon-visuals
+          path: icon-visuals/
+          if-no-files-found: ignore
       - name: Upload tooltip screenshots
         if: always()
         uses: actions/upload-artifact@v4
