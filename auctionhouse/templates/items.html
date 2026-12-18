@@ -2,7 +2,7 @@
 {% block title %}Marktübersicht · RaidWatch{% endblock %}
 {% block body %}
 <div class="heading"><h1>Marktübersicht</h1><p class="muted">Raidrelevante Gegenstände und Materialien</p></div>{{freshness(shot,fresh)}}
-<section class="panel market-filters">
+<section class="panel market-filters compact-filters">
 <form method="get" class="filters"><label>Suche<input name="q" value="{{q}}" placeholder="Itemname oder ID"></label>{% if category %}<input type="hidden" name="category" value="{{category}}">{% endif %}<button>Filtern</button><a href="/items">Zurücksetzen</a></form>
 <div class="filter-group"><h2>Kategorien</h2><div class="filter-tiles" aria-label="Kategorien">
 <a class="filter-tile {{'active' if not category else ''}}" href="{{url_for('items',q=q)}}" {% if not category %}aria-current="true"{% endif %}>{{item_icon(all_filter_icon)}}Alle Kategorien</a>

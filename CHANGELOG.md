@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7 — Compact market filters
+
+- Market and dashboard share the same compact category and item filter sizing (26 px category icons, 32 px item icons, 12 px labels on desktop).
+- Reduce the market item-list viewport to 132 px, preserve scrolling, category/item selection, original icons and tooltips.
+- Browser tests compare computed desktop/mobile dimensions between both pages and capture the all-items market and dashboard layouts.
+
 ## 0.1.6 — Original Forever item filters
 
 - Versioned Forever icon mapping for all 70 tracked items (plus bag icon for reset), verified against the item-ID tooltip responses.

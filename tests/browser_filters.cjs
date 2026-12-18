@@ -8,7 +8,22 @@ const assert = require('node:assert/strict');
     await page.route("https://wow.zamimg.com/images/wow/icons/large/*.jpg",route=>route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r1sAAAAASUVORK5CYII=','base64')}));
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     const base=process.env.RAIDWATCH_BROWSER_URL || 'http://127.0.0.1:8091';
+    const filterSizes=()=>page.locator('.compact-filters').evaluate(el=>{
+      const category=el.querySelector('.filter-tile:not(.item-choice)'),
+            item=el.querySelector('.item-choice:not([hidden])'),
+            itemList=el.querySelector('.item-tiles');
+      const measure=tile=>{const style=getComputedStyle(tile),icon=getComputedStyle(tile.querySelector('.wow-icon'));return {
+        minHeight:style.minHeight,fontSize:style.fontSize,padding:style.padding,gap:style.gap,
+        iconWidth:icon.width,iconHeight:icon.height,iconBasis:icon.flexBasis};};
+      return {category:measure(category),item:measure(item),listMaxHeight:getComputedStyle(itemList).maxHeight};
+    });
     await page.goto(base+'/items');
+    const marketSizes=await filterSizes();
+    assert.equal(marketSizes.category.iconWidth,'26px');
+    assert.equal(marketSizes.item.iconWidth,'32px');
+    assert.equal(marketSizes.listMaxHeight,'132px');
+    assert.equal(await page.locator('.market-filters .item-tiles').evaluate(el=>el.scrollHeight>el.clientHeight),true,'large item list remains scrollable');
+
     assert.equal(await page.locator('select').count(),0);
     const allCount=await page.locator('tbody tr .item-link').count();
     assert.equal(await page.locator('.item-choice img[src^="https://wow.zamimg.com/images/wow/icons/large/"]').count(),allCount);
@@ -43,6 +58,7 @@ const assert = require('node:assert/strict');
     assert.equal(new URL(page.url()).searchParams.get('item'),'13444');
     await page.getByRole('link',{name:'Alle Gegenstände',exact:true}).click();assert.equal(await page.locator('tbody tr .item-link').count(),count);
     await page.goto(base+'/');assert.equal(await page.locator('select').count(),0);
+    assert.deepEqual(await filterSizes(),marketSizes,'market and dashboard use identical compact sizing');
     await page.locator('[data-chart-category="Flasks"]').click();
     const flaskButtons=page.locator('[data-chart-item]:visible');assert(await flaskButtons.count()>0);
     assert.equal(await page.locator('[data-chart-item]:visible:not([data-category="Flasks"])').count(),0);
@@ -52,6 +68,10 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('[data-chart-item="13511"]').getAttribute('data-item-active'),'true');
     assert.equal(await page.locator('[data-chart-item="13510"]').getAttribute('data-item-active'),'false');
     await page.setViewportSize({width:390,height:844});await page.goto(base+'/items?category=Potions');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    const mobileMarketSizes=await filterSizes();
+    await page.goto(base+'/');
+    assert.deepEqual(await filterSizes(),mobileMarketSizes,'mobile market and dashboard filter sizing matches');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.deepEqual(errors,[]);
     console.log('Icon filters, tooltip, chart selection and mobile bounds validated.');
