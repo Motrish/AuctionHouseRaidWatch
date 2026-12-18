@@ -1,0 +1,77 @@
+"""Integration suite. Uses an explicitly designated disposable PostgreSQL database."""
+import os
+import unittest
+from dataclasses import replace
+from datetime import timedelta
+from uuid import uuid4
+from auctionhouse.config import load
+from auctionhouse.catalog import load_catalog
+from auctionhouse.statistics import Offer
+from auctionhouse.db import initialize,connect,save_snapshot,overview,history,latest,enqueue,spend,now
+from auctionhouse.app import create_app
+from auctionhouse.events import checkpoint_plan,process_checks
+from psycopg.types.json import Jsonb
+
+@unittest.skipUnless(os.getenv("RAIDWATCH_TEST_DATABASE_URL"),"Separate PostgreSQL test DB not configured")
+class Integration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.s=replace(load(),database_url=os.environ["RAIDWATCH_TEST_DATABASE_URL"],region="test-"+uuid4().hex)
+        cls.catalog=load_catalog()
+        initialize(cls.s)
+        initialize(cls.s)
+    def test_end_to_end(self):
+        s=self.s
+        item=13444
+        app=create_app(s)
+        client=app.test_client()
+        self.assertEqual(client.get("/healthz").status_code,200)
+        for route in ["/","/items","/items/13444","/news","/system","/api/v1/items","/api/v1/items/13444/history?days=7"]:
+            response=client.get(route)
+            self.assertEqual(response.status_code,200,route)
+        self.assertNotIn(b"BLIZZARD_CLIENT_SECRET",client.get("/").data)
+        self.assertEqual(client.post("/api/v1/items/13444/analysis",json={}).status_code,403)
+        t=now()
+        baseline=t-timedelta(hours=10)
+        for n in range(6):
+            offer=[Offer(item,100+n,100,100000,"commodity")]
+            self.assertIsNotNone(save_snapshot(s,offer,self.catalog,baseline+timedelta(minutes=30*n),baseline+timedelta(minutes=30*n)))
+        active=[Offer(item,222,2,1000,"commodity"),Offer(item,223,100,100000,"commodity")]
+        sid=save_snapshot(s,active,self.catalog,t-timedelta(minutes=40),t-timedelta(minutes=40))
+        self.assertIsNotNone(sid)
+        self.assertIsNone(save_snapshot(s,active,self.catalog,t-timedelta(minutes=20),t-timedelta(minutes=20)))
+        self.assertIsNone(save_snapshot(s,[Offer(item,66,100,10,"commodity")],self.catalog,baseline,t))
+        with connect(s) as c:
+            shot,rows=overview(c,s,self.catalog)
+            r=next(r for r in rows if r["item_id"]==item)
+            self.assertEqual(r["market"],100000)
+            self.assertEqual(r["minimum"],1000)
+            self.assertEqual(r["signal"],"normal")
+            self.assertGreaterEqual(len(history(c,s,item,7)),6)
+            self.assertEqual(shot["id"],sid)
+            key="test:"+uuid4().hex
+            ann=t-timedelta(hours=4)
+            effective=t-timedelta(hours=2)
+            c.execute("INSERT INTO news(source_key,revision,topic,title,url,published_at,observed_at,body) VALUES(%s,'r','t','Test','https://worldofwarcraft.blizzard.com/',%s,now(),'Test')",(key,ann))
+            event=c.execute("""INSERT INTO events(market,source_key,revision,topic,event_type,announced_at,effective_at,effective_confirmed,prediction,provider,model)
+                VALUES(%s,%s,'r','t','raid',%s,%s,true,%s,'test','test') RETURNING id""",(s.market,key,ann,effective,Jsonb({"summary":"Test","similar_events":0,"items":[{"item_id":item,"direction":"flat","percent":0,"reason":"Test"}]}))).fetchone()
+            for stage,at in checkpoint_plan(ann,effective,True).items():
+                c.execute("INSERT INTO event_checks(event_id,stage,due_at) VALUES(%s,%s,%s)",(event["id"],stage,at))
+        process_checks(s)
+        with connect(s) as c:
+            checks=c.execute("SELECT * FROM event_checks WHERE event_id=%s",(event["id"],)).fetchall()
+            self.assertGreater(sum(c["completed_at"] is not None for c in checks),0)
+            self.assertIsNone(next(c for c in checks if c["stage"]=="effective_7d")["completed_at"])
+        for route in ["/","/items","/items/13444","/news",f"/events/{event['id']}"]:
+            self.assertEqual(client.get(route).status_code,200,route)
+        response=client.get("/api/v1/items/13444/history?days=7")
+        self.assertGreater(len(response.json["points"]),0)
+        self.assertEqual(client.get("/items/999999999").status_code,404)
+        self.assertEqual(client.get("/api/v1/items/13444/history?days=999").status_code,400)
+        self.assertIn("default-src 'self'",client.get("/").headers["Content-Security-Policy"])
+        ai_settings=replace(s,provider="openai",model="test",ai_key="not-real")
+        ai_client=create_app(ai_settings).test_client()
+        for _ in range(2):
+            self.assertEqual(ai_client.post("/api/v1/items/13444/analysis",json={},headers={"Origin":s.public_origin}).status_code,202)
+        with connect(s) as c:
+            self.assertEqual(c.execute("SELECT count(*) AS n FROM item_jobs WHERE market=%s",(s.market,)).fetchone()["n"],1)

@@ -1,0 +1,155 @@
+"""Standalone HTTP adapter. No credentials in browser. All mutation narrowly scoped."""
+from datetime import timedelta
+from flask import Flask,render_template,request,jsonify,abort
+from . import __version__
+from .catalog import load_catalog
+from .config import load
+from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile
+
+def create_app(settings=None):
+    s=settings or load()
+    catalog=load_catalog()
+    app=Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"]=2048
+    app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · Ruleset {s.ruleset} · {s.faction.title()}",ai_enabled=s.ai_enabled)
+
+    @app.after_request
+    def headers(response):
+        response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        response.headers["X-Content-Type-Options"]="nosniff"
+        response.headers["Referrer-Policy"]="no-referrer"
+        response.headers["X-Frame-Options"]="DENY"
+        if not request.path.startswith("/static/"):
+            response.headers["Cache-Control"]="no-store"
+        return response
+
+    def money(value):
+        if value is None:
+            return "—"
+        return f"{value//10000:,}g {(value//100)%100:02d}s {value%100:02d}c".replace(",",".")
+
+    app.jinja_env.filters["money"]=money
+    app.jinja_env.filters["utc"]=lambda value: value.strftime("%d.%m.%Y %H:%M UTC") if value is not None else "—"
+    app.jinja_env.globals["weekdays"]=["","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"]
+    app.jinja_env.globals["signal_labels"]={"buy":"Günstig","wait":"Teuer","normal":"Normal","insufficient":"Zu wenig Daten"}
+
+    def is_fresh(shot):
+        return bool(shot and shot["observed_at"]>=now()-timedelta(hours=2) and
+                    (not shot["source_at"] or shot["source_at"]>=now()-timedelta(hours=2)))
+
+    @app.get("/healthz")
+    def health():
+        try:
+            with connect(s) as c:
+                c.execute("SELECT 1 FROM snapshots LIMIT 1")
+            return jsonify(status="ok",version=__version__)
+        except Exception:
+            return jsonify(status="database unavailable"),503
+
+    @app.get("/")
+    def dashboard():
+        with connect(s) as c:
+            shot,rows=overview(c,s,catalog)
+            report=latest_analysis(c,s,"market","all")
+            fresh=is_fresh(shot)
+            deals=sorted([r for r in rows if r["signal"]=="buy"],key=lambda r:r["delta"]) if fresh else []
+            alerts=[r for r in rows if r.get("cheap_units",0)>0] if fresh else []
+            events=c.execute("""SELECT id,event_type,prediction,announced_at,effective_at,effective_confirmed FROM events
+                WHERE market=%s ORDER BY created_at DESC LIMIT 5""",(s.market,)).fetchall()
+            tasks=task_list(c,s)
+        return render_template("dashboard.html",shot=shot,rows=rows,deals=deals,alerts=alerts,report=report,events=events,tasks=tasks,fresh=fresh)
+
+    @app.get("/items")
+    def items():
+        with connect(s) as c:
+            shot,rows=overview(c,s,catalog)
+        query=request.args.get("q","")[:100].casefold()
+        cat=request.args.get("category","")
+        categories=sorted({v["category"] for v in catalog.values()})
+        filtered=[r for r in rows if (not query or query in r["name"].casefold() or query==str(r["item_id"]))
+                  and (not cat or r["category"]==cat)]
+        return render_template("items.html",rows=filtered,categories=categories,category=cat,q=query,shot=shot,fresh=is_fresh(shot))
+
+    @app.get("/items/<int:item_id>")
+    def item(item_id):
+        if item_id not in catalog:
+            abort(404)
+        with connect(s) as c:
+            shot,rows=overview(c,s,catalog)
+            lookup={r["item_id"]:r for r in rows}
+            row=lookup[item_id]
+            analysis=latest_analysis(c,s,"item",str(item_id))
+            timing=timing_profile(c,s,item_id)
+            recipe=[(lookup[i["id"]],i["quantity"]) for i in catalog[item_id].get("ingredients",[])]
+            complete=bool(recipe) and all(ingredient["market"] is not None for ingredient,_ in recipe)
+            cost=sum(ingredient["market"]*qty for ingredient,qty in recipe)//catalog[item_id].get("yield",1) if complete else None
+            linked=c.execute("""SELECT id,event_type,prediction,announced_at FROM events WHERE market=%s
+               AND prediction->'items' @> %s::jsonb ORDER BY created_at DESC LIMIT 30""",
+               (s.market,'[{"item_id":'+str(item_id)+'}]')).fetchall()
+        current=bool(analysis and shot and analysis["snapshot_id"]==shot["id"] and analysis["provider"]==s.provider and analysis["model"]==s.model)
+        return render_template("item.html",row=row,shot=shot,analysis=analysis,analysis_current=current,
+                               recipe=recipe,cost=cost,linked=linked,timing=timing,fresh=is_fresh(shot))
+
+    @app.get("/api/v1/items")
+    def api_items():
+        with connect(s) as c:
+            shot,rows=overview(c,s,catalog)
+        return jsonify(market=s.market,snapshot=shot,items=rows,fresh=is_fresh(shot))
+
+    @app.get("/api/v1/items/<int:item_id>/history")
+    def api_history(item_id):
+        if item_id not in catalog:
+            abort(404)
+        days=request.args.get("days",7,type=int)
+        if days not in {1,7,30,90,365}:
+            abort(400)
+        with connect(s) as c:
+            rows=history(c,s,item_id,days)
+        return jsonify(points=[{**r,"at":r["at"].isoformat()} for r in rows])
+
+    @app.post("/api/v1/items/<int:item_id>/analysis")
+    def request_analysis(item_id):
+        # Standalone UI has no login; require a same-origin JSON request. Reverse proxy
+        # must restrict network access. The worker enforces an independent global budget.
+        if request.headers.get("Origin")!=s.public_origin or not request.is_json:
+            abort(403)
+        if item_id not in catalog:
+            abort(404)
+        if not s.ai_enabled:
+            return jsonify(status="disabled"),409
+        with connect(s) as c:
+            shot,rows=overview(c,s,catalog)
+            row=next(r for r in rows if r["item_id"]==item_id)
+            if not is_fresh(shot) or row["market"] is None:
+                return jsonify(status="no data"),409
+            added=enqueue(c,s,item_id,shot["id"])
+        return jsonify(status="queued" if added else "cached"),202 if added else 200
+
+    @app.get("/news")
+    def news():
+        with connect(s) as c:
+            posts=c.execute("""SELECT DISTINCT ON(source_key) source_key,title,url,published_at,observed_at
+              FROM news ORDER BY source_key,observed_at DESC LIMIT 200""").fetchall()
+            posts=sorted(posts,key=lambda p:p["published_at"],reverse=True)
+            events=c.execute("""SELECT e.*,n.title,n.url FROM events e JOIN news n USING(source_key,revision)
+                WHERE e.market=%s ORDER BY e.created_at DESC LIMIT 100""",(s.market,)).fetchall()
+        return render_template("news.html",posts=posts,events=events)
+
+    @app.get("/events/<int:event_id>")
+    def event(event_id):
+        with connect(s) as c:
+            event=c.execute("""SELECT e.*,n.title,n.url FROM events e JOIN news n USING(source_key,revision)
+                    WHERE e.id=%s AND e.market=%s""",(event_id,s.market)).fetchone()
+            if not event:
+                abort(404)
+            checks=c.execute("SELECT * FROM event_checks WHERE event_id=%s ORDER BY due_at",(event_id,)).fetchall()
+        return render_template("event.html",event=event,checks=checks,catalog=catalog)
+
+    @app.get("/system")
+    def system():
+        with connect(s) as c:
+            tasks=task_list(c,s)
+            usage=c.execute("SELECT calls FROM ai_usage WHERE day=(now() AT TIME ZONE 'UTC')::date").fetchone()
+        return render_template("system.html",tasks=tasks,provider=s.provider,model=s.model,limit=s.ai_daily_limit,usage=usage)
+
+    return app

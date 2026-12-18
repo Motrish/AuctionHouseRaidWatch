@@ -1,0 +1,142 @@
+from contextlib import contextmanager
+from datetime import datetime,timezone,timedelta
+from pathlib import Path
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from .statistics import aggregate,fingerprint,signal,change
+
+UTC=timezone.utc
+
+def now():
+    return datetime.now(UTC)
+
+@contextmanager
+def connect(s):
+    with psycopg.connect(s.database_url,row_factory=dict_row,connect_timeout=5) as conn:
+        yield conn
+
+def initialize(s):
+    with connect(s) as c:
+        c.execute("SELECT pg_advisory_xact_lock(31874012)")
+        c.execute((Path(__file__).parent/"schema.sql").read_text())
+
+def latest(c,market):
+    return c.execute("SELECT * FROM snapshots WHERE market=%s ORDER BY observed_at DESC,id DESC LIMIT 1",(market,)).fetchone()
+
+def save_snapshot(s,offers,catalog,source_at,observed_at=None):
+    observed_at=observed_at or now()
+    digest=fingerprint(offers)
+    with connect(s) as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",("capture:"+s.market,))
+        previous=latest(c,s.market)
+        if previous and (previous["fingerprint"]==digest or
+                         (previous["source_at"] is not None and source_at is not None and source_at<previous["source_at"])):
+            return None
+        if source_at and source_at>observed_at+timedelta(minutes=5):
+            raise ValueError("Invalid future source timestamp")
+        sid=c.execute("INSERT INTO snapshots(market,observed_at,source_at,fingerprint) VALUES(%s,%s,%s,%s) RETURNING id",
+                      (s.market,observed_at,source_at,digest)).fetchone()["id"]
+        rows=aggregate(offers,catalog)
+        with c.cursor() as cur:
+            cur.executemany("""INSERT INTO prices(snapshot_id,item_id,units,listings,minimum,market,maximum,mad,p10,p90,cheap_units,depth20)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                [(sid,i,*(r[k] for k in ("units","listings","minimum","market","maximum","mad","p10","p90","cheap_units","depth20"))) for i,r in rows.items()])
+        return sid
+
+def overview(c,s,catalog):
+    shot=latest(c,s.market)
+    if not shot:
+        return None,[{**v,"item_id":i,"market":None,"minimum":None,"units":0,"samples":0,"signal":"insufficient","delta":None} for i,v in catalog.items()]
+    rows=c.execute("""SELECT p.*, hist.reference, hist.samples FROM prices p
+        LEFT JOIN LATERAL (
+          SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY q.market) AS reference, count(q.market) AS samples
+          FROM prices q JOIN snapshots h ON h.id=q.snapshot_id
+          WHERE q.item_id=p.item_id AND q.market IS NOT NULL AND h.market=%s
+            AND h.observed_at >= %s - interval '7 days' AND h.id<>%s AND h.observed_at<=%s
+        ) hist ON true WHERE p.snapshot_id=%s""",(s.market,shot["observed_at"],shot["id"],shot["observed_at"],shot["id"])).fetchall()
+    result=[]
+    saved={r["item_id"]:r for r in rows}
+    for i,entry in catalog.items():
+        row={**entry,**saved.get(i,{"item_id":i,"market":None,"minimum":None,"units":0,"samples":0})}
+        row["signal"]=signal(row)
+        row["delta"]=change(row["market"],row.get("reference"))
+        result.append(row)
+    return shot,result
+
+def history(c,s,item_id,days):
+    bucket="15 minutes" if days<=7 else "1 hour" if days<=90 else "1 day"
+    return c.execute("""SELECT date_bin(%s::interval,h.observed_at,'2000-01-01'::timestamptz) AS at,
+       percentile_disc(0.5) WITHIN GROUP(ORDER BY p.market) FILTER(WHERE p.market IS NOT NULL) AS market,
+       min(p.minimum) AS minimum, round(avg(p.units))::bigint AS units
+       FROM prices p JOIN snapshots h ON h.id=p.snapshot_id
+       WHERE h.market=%s AND p.item_id=%s AND h.observed_at>=now()-(%s*interval '1 day')
+       GROUP BY 1 ORDER BY 1""",(bucket,s.market,item_id,days)).fetchall()
+
+def record_task(c,s,name,status,detail):
+    c.execute("""INSERT INTO tasks(market,name,last_attempt,last_success,status,detail)
+       VALUES(%s,%s,now(),CASE WHEN %s='ok' THEN now() END,%s,%s)
+       ON CONFLICT(market,name) DO UPDATE SET last_attempt=now(),
+       last_success=COALESCE(excluded.last_success,tasks.last_success),status=excluded.status,detail=excluded.detail""",
+       (s.market,name,status,status,detail[:300]))
+
+def due(s,name,minutes):
+    with connect(s) as c:
+        row=c.execute("SELECT last_attempt FROM tasks WHERE market=%s AND name=%s",(s.market,name)).fetchone()
+        return row is None or row["last_attempt"]<=now()-timedelta(minutes=minutes)
+
+def spend(s):
+    with connect(s) as c:
+        row=c.execute("""INSERT INTO ai_usage(day,calls) VALUES((now() AT TIME ZONE 'UTC')::date,1)
+          ON CONFLICT(day) DO UPDATE SET calls=ai_usage.calls+1 WHERE ai_usage.calls<%s RETURNING calls""",
+            (s.ai_daily_limit,)).fetchone()
+        return bool(row)
+
+def latest_analysis(c,s,kind,target):
+    return c.execute("""SELECT * FROM analyses WHERE market=%s AND kind=%s AND target=%s
+      ORDER BY created_at DESC LIMIT 1""",(s.market,kind,target)).fetchone()
+
+def analysis_exists(c,s,kind,target,sid):
+    return c.execute("SELECT 1 FROM analyses WHERE market=%s AND kind=%s AND target=%s AND snapshot_id=%s AND provider=%s AND model=%s",
+                     (s.market,kind,target,sid,s.provider,s.model)).fetchone() is not None
+
+def store_analysis(c,s,kind,target,sid,payload):
+    c.execute("""INSERT INTO analyses(market,kind,target,snapshot_id,provider,model,payload)
+        VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+        (s.market,kind,target,sid,s.provider,s.model,Jsonb(payload)))
+
+def enqueue(c,s,item_id,sid):
+    if analysis_exists(c,s,"item",str(item_id),sid):
+        return False
+    c.execute("""INSERT INTO item_jobs(market,item_id,snapshot_id,provider,model) VALUES(%s,%s,%s,%s,%s)
+         ON CONFLICT DO NOTHING""",(s.market,item_id,sid,s.provider,s.model))
+    return True
+
+def task_list(c,s):
+    return c.execute("SELECT * FROM tasks WHERE market=%s ORDER BY name",(s.market,)).fetchall()
+
+def event_memory(c,s,event_type,ids):
+    # Completed outcomes only, within the same market; include no-effect observations.
+    rows=c.execute("""SELECT e.event_type,e.prediction,e.announced_at,ch.result,ch.ai_review,
+        ch.review_provider,ch.review_model FROM events e JOIN event_checks ch ON e.id=ch.event_id
+        WHERE e.market=%s AND e.event_type=%s AND ch.stage='effective_7d' AND ch.completed_at IS NOT NULL
+        ORDER BY e.announced_at DESC LIMIT 60""",(s.market,event_type)).fetchall()
+    requested=set(ids)
+    rows=[r for r in rows if any(i.get("direction") in {"up","down","flat"} for i in r["result"]["items"])]
+    ranked=sorted(rows,key=lambda r: len(requested & {i["item_id"] for i in r["prediction"]["items"]}),reverse=True)
+    return ranked[:5]
+
+def timing_profile(c,s,item_id):
+    """Time-of-week medians require evidence from at least two local calendar weeks."""
+    return c.execute("""WITH slots AS (
+      SELECT p.market, h.observed_at AT TIME ZONE 'Europe/Berlin' AS local_time
+      FROM prices p JOIN snapshots h ON h.id=p.snapshot_id
+      WHERE h.market=%s AND p.item_id=%s AND p.market IS NOT NULL AND p.units>=10
+        AND h.observed_at>=now()-interval '8 weeks'
+        AND (h.source_at IS NULL OR h.source_at>=h.observed_at-interval '2 hours')
+    ) SELECT extract(isodow FROM local_time)::int AS weekday,
+      (extract(hour FROM local_time)::int/4)*4 AS hour_from,
+      percentile_disc(.5) WITHIN GROUP (ORDER BY market) AS median_price,
+      count(*) AS samples,count(DISTINCT date_trunc('week',local_time)) AS weeks
+      FROM slots GROUP BY 1,2 HAVING count(*)>=4 AND count(DISTINCT date_trunc('week',local_time))>=2
+      ORDER BY median_price, samples DESC LIMIT 5""",(s.market,item_id)).fetchall()

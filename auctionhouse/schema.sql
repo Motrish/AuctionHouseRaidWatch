@@ -1,0 +1,53 @@
+CREATE TABLE IF NOT EXISTS snapshots (
+ id bigserial PRIMARY KEY, market text NOT NULL, observed_at timestamptz NOT NULL,
+ source_at timestamptz, fingerprint text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS snapshots_market_time ON snapshots(market,observed_at DESC,id DESC);
+CREATE TABLE IF NOT EXISTS prices (
+ snapshot_id bigint NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+ item_id integer NOT NULL, units bigint NOT NULL, listings integer NOT NULL,
+ minimum bigint, market bigint, maximum bigint, mad bigint, p10 bigint, p90 bigint,
+ cheap_units bigint NOT NULL, depth20 bigint, PRIMARY KEY(snapshot_id,item_id)
+);
+CREATE INDEX IF NOT EXISTS prices_item_snapshot ON prices(item_id,snapshot_id);
+CREATE TABLE IF NOT EXISTS tasks (
+ market text NOT NULL, name text NOT NULL, last_attempt timestamptz NOT NULL,
+ last_success timestamptz, status text NOT NULL, detail text NOT NULL, PRIMARY KEY(market,name)
+);
+CREATE TABLE IF NOT EXISTS ai_usage (day date PRIMARY KEY, calls integer NOT NULL);
+CREATE TABLE IF NOT EXISTS analyses (
+ id bigserial PRIMARY KEY, market text NOT NULL, kind text NOT NULL, target text NOT NULL,
+ snapshot_id bigint NOT NULL REFERENCES snapshots(id), provider text NOT NULL, model text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(), payload jsonb NOT NULL,
+ UNIQUE(market,kind,target,snapshot_id,provider,model)
+);
+CREATE TABLE IF NOT EXISTS item_jobs (
+ market text NOT NULL, item_id integer NOT NULL, snapshot_id bigint NOT NULL REFERENCES snapshots(id),
+ provider text NOT NULL, model text NOT NULL, created_at timestamptz DEFAULT now(), attempts int NOT NULL DEFAULT 0,
+ next_attempt timestamptz DEFAULT now(), state text NOT NULL DEFAULT 'pending',
+ PRIMARY KEY(market,item_id,snapshot_id,provider,model)
+);
+CREATE TABLE IF NOT EXISTS news (
+ source_key text NOT NULL, revision text NOT NULL, topic text NOT NULL, title text NOT NULL,
+ url text NOT NULL, published_at timestamptz NOT NULL, observed_at timestamptz NOT NULL,
+ body text NOT NULL, PRIMARY KEY(source_key,revision)
+);
+CREATE TABLE IF NOT EXISTS news_reviews (
+ market text NOT NULL, source_key text NOT NULL, revision text NOT NULL, created_at timestamptz DEFAULT now(),
+ payload jsonb NOT NULL, PRIMARY KEY(market,source_key,revision),
+ FOREIGN KEY(source_key,revision) REFERENCES news(source_key,revision)
+);
+CREATE TABLE IF NOT EXISTS events (
+ id bigserial PRIMARY KEY, market text NOT NULL, source_key text NOT NULL, revision text NOT NULL, topic text NOT NULL,
+ event_type text NOT NULL, announced_at timestamptz NOT NULL, effective_at timestamptz,
+ effective_confirmed boolean NOT NULL DEFAULT false, prediction jsonb NOT NULL,
+ provider text NOT NULL, model text NOT NULL, created_at timestamptz DEFAULT now(),
+ UNIQUE(market,source_key,revision), FOREIGN KEY(source_key,revision) REFERENCES news(source_key,revision)
+);
+CREATE INDEX IF NOT EXISTS events_similarity ON events(market,event_type,created_at DESC);
+CREATE TABLE IF NOT EXISTS event_checks (
+ event_id bigint NOT NULL REFERENCES events(id) ON DELETE CASCADE, stage text NOT NULL,
+ due_at timestamptz NOT NULL, completed_at timestamptz, result jsonb, ai_review jsonb,
+ review_provider text, review_model text, PRIMARY KEY(event_id,stage)
+);
+CREATE INDEX IF NOT EXISTS event_checks_due ON event_checks(due_at) WHERE completed_at IS NULL;

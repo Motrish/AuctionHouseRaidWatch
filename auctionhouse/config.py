@@ -1,0 +1,66 @@
+"""Environment-backed settings. Secrets never enter client-side configuration."""
+from dataclasses import dataclass, field
+import os
+from urllib.parse import urlsplit
+
+def integer(name, default, minimum, maximum):
+    value = int(os.getenv(name, str(default)))
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{name} outside supported range")
+    return value
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str = field(repr=False)
+    region: str
+    ruleset: int
+    house: int
+    faction: str
+    public_origin: str
+    poll_minutes: int
+    ai_minutes: int
+    news_minutes: int
+    provider: str
+    model: str
+    ai_key: str = field(repr=False)
+    blizzard_id: str = field(repr=False)
+    blizzard_secret: str = field(repr=False)
+    ai_daily_limit: int
+    news_enabled: bool
+
+    @property
+    def market(self):
+        return f"{self.region}:{self.ruleset}:{self.house}"
+
+    @property
+    def ai_enabled(self):
+        return self.provider != "none" and bool(self.model and self.ai_key)
+
+def load():
+    region = os.getenv("WOW_REGION", "eu").lower()
+    if region not in {"eu", "us", "kr", "tw"}:
+        raise ValueError("Unsupported WOW_REGION")
+    faction = os.getenv("WOW_FACTION", "alliance").lower()
+    if faction not in {"alliance", "horde", "blackwater"}:
+        raise ValueError("Unsupported WOW_FACTION")
+    provider = os.getenv("AI_PROVIDER", "none").lower()
+    keys = {"nvidia": "NVIDIA_API_KEY", "google": "GOOGLE_API_KEY", "openai": "OPENAI_API_KEY", "none": ""}
+    if provider not in keys:
+        raise ValueError("Unsupported AI_PROVIDER")
+    origin = os.getenv("APP_PUBLIC_ORIGIN", "https://ah.motrish.de").rstrip("/")
+    parsed = urlsplit(origin)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.path or parsed.query or parsed.fragment or parsed.username:
+        raise ValueError("APP_PUBLIC_ORIGIN must be an origin")
+    database_url = os.getenv("DATABASE_URL", "")
+    if not database_url:
+        # Use libpq keyword connection info to avoid URL-escaping passwords.
+        from psycopg.conninfo import make_conninfo
+        database_url = make_conninfo(host=os.getenv("PGHOST","postgres"), port=5432, dbname=os.getenv("POSTGRES_DB","raidwatch"),
+                                     user=os.getenv("POSTGRES_USER","raidwatch"), password=os.getenv("POSTGRES_PASSWORD",""),
+                                     connect_timeout=5)
+    return Settings(database_url, region, integer("WOW_RULESET_ID",2,1,1000), integer("WOW_AUCTION_HOUSE_ID",111,1,10000),
+                    faction, origin, integer("AH_POLL_INTERVAL_MINUTES",15,5,1440),
+                    integer("AI_ANALYSIS_INTERVAL_MINUTES",30,10,1440), integer("NEWS_POLL_INTERVAL_MINUTES",15,10,1440),
+                    provider, os.getenv("AI_MODEL",""), os.getenv(keys[provider],"") if keys[provider] else "",
+                    os.getenv("BLIZZARD_CLIENT_ID",""), os.getenv("BLIZZARD_CLIENT_SECRET",""),
+                    integer("AI_MAX_CALLS_PER_UTC_DAY",120,1,2000), os.getenv("NEWS_ENABLED","true").lower()=="true")

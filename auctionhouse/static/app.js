@@ -1,0 +1,36 @@
+"use strict";
+const root=document.documentElement;
+try {const mode=localStorage.getItem("raidwatch-theme"); if(mode==="light")root.dataset.theme=mode;}catch{}
+document.getElementById("theme")?.addEventListener("click",()=>{root.dataset.theme=root.dataset.theme==="light"?"dark":"light";try{localStorage.setItem("raidwatch-theme",root.dataset.theme);}catch{}window.dispatchEvent(new Event("resize"));});
+const canvas=document.querySelector("[data-chart]");
+if(canvas){
+  const ctx=canvas.getContext("2d"),status=document.querySelector("[data-chart-status]");
+  let points=[],days=7,item=Number(canvas.dataset.item),requestId=0;
+  let events=[];try{events=JSON.parse(canvas.dataset.events||"[]").map(v=>new Date(v).getTime());}catch{}
+  const colors=()=>getComputedStyle(root);
+  function draw(){
+    const css=colors(), rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+    let w=Math.max(1,rect.width),h=Math.max(1,rect.height);canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr);
+    ctx.clearRect(0,0,w,h);ctx.font="12px system-ui";ctx.fillStyle=css.getPropertyValue("--muted");
+    const values=points.flatMap(p=>[p.market,p.minimum]).filter(v=>v!==null&&Number.isFinite(v));
+    if(!values.length){ctx.textAlign="center";ctx.fillText("Noch keine Preishistorie",w/2,h/2);return;}
+    const left=65,right=w-15,top=18,bottom=h-32, max=Math.max(...values)*1.1||1, min=0;
+    const start=new Date(points[0].at).getTime(),end=new Date(points[points.length-1].at).getTime();
+    const x=t=>left+(right-left)*(t-start)/Math.max(1,end-start), y=v=>bottom-(bottom-top)*(v-min)/(max-min);
+    ctx.textAlign="right";
+    for(let i=0;i<=4;i++){const price=max*i/4,yy=y(price);ctx.strokeStyle=css.getPropertyValue("--line");ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(right,yy);ctx.stroke();ctx.fillText((price/10000).toFixed(price<10000?2:1)+"g",left-8,yy+4);}
+    ctx.textAlign="left";ctx.fillText(new Date(start).toLocaleDateString("de-DE"),left,bottom+20);ctx.textAlign="right";ctx.fillText(new Date(end).toLocaleDateString("de-DE"),right,bottom+20);
+    ctx.setLineDash([4,4]);ctx.strokeStyle=css.getPropertyValue("--muted");for(const t of events){if(t>=start&&t<=end){ctx.beginPath();ctx.moveTo(x(t),top);ctx.lineTo(x(t),bottom);ctx.stroke();}}ctx.setLineDash([]);
+    for(const [key,color] of [["market","--gold"],["minimum","--blue"]]){ctx.strokeStyle=css.getPropertyValue(color);ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=2;ctx.beginPath();let active=false,last=null;
+      for(const p of points){const v=p[key],t=new Date(p.at).getTime();if(v===null||!Number.isFinite(v)){active=false;last=null;continue;}const px=x(t),py=y(v);
+        if(!active||last!==null&&t-last>(days<=7?2:days<=90?8:72)*3600000){ctx.moveTo(px,py);}else{ctx.lineTo(px,py);}active=true;last=t;}ctx.stroke();
+      if(points.length===1&&points[0][key]!==null){ctx.beginPath();ctx.arc(left,y(points[0][key]),3,0,Math.PI*2);ctx.fill();}
+    }
+  }
+  async function load(){const id=++requestId;status.textContent="Lade Preisverlauf …";try{const result=await fetch("/api/v1/items/"+item+"/history?days="+days);if(!result.ok)throw Error();const json=await result.json();if(id!==requestId)return;points=json.points;status.textContent=points.length?points.length+" Zeitpunkte · Preise in Gold · Angebotsdaten, keine Verkäufe":"Keine historischen Beobachtungen.";}catch{if(id!==requestId)return;points=[];status.textContent="Preisdaten momentan nicht verfügbar.";}draw();}
+  document.querySelectorAll("[data-days]").forEach(b=>b.addEventListener("click",()=>{days=Number(b.dataset.days);document.querySelectorAll("[data-days]").forEach(x=>x.classList.toggle("active",x===b));load();}));
+  document.getElementById("chart-item")?.addEventListener("change",e=>{item=Number(e.target.value);load();});
+  window.addEventListener("resize",draw);load();
+}
+const analyze=document.getElementById("analyze");
+if(analyze){const status=document.getElementById("analysis-status");const queue=async()=>{analyze.disabled=true;try{const r=await fetch("/api/v1/items/"+Number(analyze.dataset.item)+"/analysis",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw Error();status.textContent="Analyse eingeplant. Ergebnisse werden nach Verarbeitung beim Neuladen angezeigt.";}catch{status.textContent="Analyse nicht verfügbar.";analyze.disabled=false;}};analyze.addEventListener("click",queue);queue();}

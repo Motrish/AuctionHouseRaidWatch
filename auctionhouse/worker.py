@@ -1,0 +1,139 @@
+"""Single worker per market, persistent scheduling and bounded background AI calls."""
+import logging
+import time
+from datetime import timedelta
+import psycopg
+from .config import load
+from .catalog import load_catalog
+from .db import (connect,initialize,save_snapshot,due,record_task,overview,latest,analysis_exists,store_analysis,now,timing_profile)
+from .blizzard import Blizzard
+from .ai import market_report
+from .news import forum_posts,hotfix_post
+from .events import process_news,process_checks
+from .http import TransportError
+
+log=logging.getLogger("raidwatch.worker")
+
+def capture(s,blizzard,catalog):
+    offers,source_at=blizzard.fetch(catalog)
+    sid=save_snapshot(s,offers,catalog,source_at)
+    return f"New snapshot {sid}" if sid else "No new market observation (unchanged or older source)"
+
+def features(row):
+    return {k:row.get(k) for k in ("item_id","name","market","reference","delta","samples","units","minimum","cheap_units","p10","p90","signal")}
+
+def report(s,catalog):
+    if not s.ai_enabled:
+        return "AI disabled"
+    with connect(s) as c:
+        shot,rows=overview(c,s,catalog)
+        if not shot:
+            return "Waiting for market data"
+        if shot["observed_at"]<now()-timedelta(hours=2) or (shot["source_at"] and shot["source_at"]<now()-timedelta(hours=2)):
+            return "Market data stale; no new recommendations"
+        if analysis_exists(c,s,"market","all",shot["id"]):
+            return "Current snapshot already interpreted"
+    candidates=sorted(rows,key=lambda r:(r["signal"]=="buy",-(r["delta"] or 0)),reverse=True)[:60]
+    payload=market_report(s,[features(r) for r in candidates],"market")
+    with connect(s) as c:
+        store_analysis(c,s,"market","all",shot["id"],payload)
+    return "Stored validated market analysis"
+
+def item_jobs(s,catalog):
+    if not s.ai_enabled:
+        return "AI disabled"
+    with connect(s) as c:
+        shot,rows=overview(c,s,catalog)
+        if not shot:
+            return "Waiting for market data"
+        # Stale and wrong-provider queued jobs cannot consume API calls.
+        c.execute("""UPDATE item_jobs SET state='expired' WHERE market=%s AND state='pending'
+          AND (snapshot_id<>%s OR provider<>%s OR model<>%s OR created_at<now()-interval '2 hours')""",
+          (s.market,shot["id"],s.provider,s.model))
+        if shot["observed_at"]<now()-timedelta(hours=2) or (shot["source_at"] and shot["source_at"]<now()-timedelta(hours=2)):
+            return "Market data stale"
+        jobs=c.execute("""SELECT * FROM item_jobs WHERE market=%s AND snapshot_id=%s AND provider=%s AND model=%s
+             AND state='pending' AND next_attempt<=now() ORDER BY created_at LIMIT 3""",(s.market,shot["id"],s.provider,s.model)).fetchall()
+    lookup={r["item_id"]:r for r in rows}
+    for job in jobs:
+        i=job["item_id"]
+        with connect(s) as c:
+            c.execute("""UPDATE item_jobs SET attempts=attempts+1,next_attempt=now()+interval '10 minutes',
+                  state=CASE WHEN attempts>=2 THEN 'failed' ELSE state END WHERE market=%s AND item_id=%s AND snapshot_id=%s AND provider=%s AND model=%s""",
+                      (s.market,i,shot["id"],s.provider,s.model))
+        if i not in lookup:
+            continue
+        with connect(s) as c:
+            timing=timing_profile(c,s,i)
+        payload=market_report(s,[{**features(lookup[i]),"cheapest_historical_local_windows":timing}],"item")
+        with connect(s) as c:
+            store_analysis(c,s,"item",str(i),shot["id"],payload)
+            c.execute("UPDATE item_jobs SET state='done' WHERE market=%s AND item_id=%s AND snapshot_id=%s AND provider=%s AND model=%s",
+                      (s.market,i,shot["id"],s.provider,s.model))
+    return f"Processed {len(jobs)} item requests"
+
+def collect_news(s):
+    if not s.news_enabled:
+        return "News disabled"
+    errors=[]
+    count=0
+    for fn in (forum_posts,hotfix_post):
+        try:
+            records=fn()
+            with connect(s) as c:
+                for n in records:
+                    result=c.execute("""INSERT INTO news(source_key,revision,topic,title,url,published_at,observed_at,body)
+                       VALUES(%s,%s,%s,%s,%s,%s,now(),%s) ON CONFLICT DO NOTHING""",
+                       tuple(n[k] for k in ("source_key","revision","topic","title","url","published_at","body")))
+                    count+=result.rowcount
+        except (TransportError,ValueError,TypeError,KeyError) as exc:
+            errors.append(f"{fn.__name__}: {type(exc).__name__}")
+    if errors:
+        raise TransportError(f"Stored {count} new revisions; partial source failure: "+", ".join(errors))
+    return f"Stored {count} new revisions"
+
+def supervised(s,name,interval,callback):
+    if not due(s,name,interval):
+        return
+    try:
+        detail=callback() or "Completed"
+        status="ok"
+    except Exception as exc:
+        # Never log exception bodies from API requests or database drivers.
+        detail=str(exc) if isinstance(exc,TransportError) else type(exc).__name__
+        status="error"
+        log.warning("%s: %s",name,detail)
+    with connect(s) as c:
+        record_task(c,s,name,status,detail)
+
+def run():
+    logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
+    s=load()
+    initialize(s)
+    catalog=load_catalog()
+    blizzard=Blizzard(s)
+    # Session-level advisory lock: one scheduler for a market; no duplicate AI jobs.
+    while True:
+        try:
+            with connect(s) as lock:
+                acquired=lock.execute("SELECT pg_try_advisory_lock(hashtext(%s)) AS locked",("worker:"+s.market,)).fetchone()["locked"]
+                lock.commit()
+                if not acquired:
+                    time.sleep(20)
+                    continue
+                while True:
+                    lock.execute("SELECT 1")
+                    lock.commit()
+                    supervised(s,"capture",s.poll_minutes,lambda:capture(s,blizzard,catalog))
+                    supervised(s,"market_ai",s.ai_minutes,lambda:report(s,catalog))
+                    supervised(s,"news",s.news_minutes,lambda:collect_news(s))
+                    supervised(s,"event_classification",5,lambda:process_news(s,catalog))
+                    supervised(s,"event_checks",5,lambda:process_checks(s))
+                    supervised(s,"item_ai",1,lambda:item_jobs(s,catalog))
+                    time.sleep(10)
+        except psycopg.Error:
+            log.warning("Database unavailable; retry in 20 seconds")
+            time.sleep(20)
+
+if __name__=="__main__":
+    run()

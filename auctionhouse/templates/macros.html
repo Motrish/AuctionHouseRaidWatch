@@ -1,0 +1,9 @@
+{% macro row_table(rows,fresh) %}
+<div class="table-wrap"><table><thead><tr><th>Gegenstand</th><th>Marktpreis</th><th>Niedrigstes Angebot</th><th>7T-Referenz</th><th>Abweichung</th><th>Stück</th><th>Signal</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="/items/{{r.item_id}}">{{r.name}}</a><small>{{r.category}} · #{{r.item_id}}</small></td><td class="price">{{r.market|money}}</td><td>{{r.minimum|money}}</td><td>{{r.reference|default(none)|money}}</td><td class="{{'positive' if r.delta is not none and r.delta<0 else 'negative' if r.delta is not none and r.delta>0 else ''}}">{{r.delta|string+' %' if r.delta is not none else '—'}}</td><td>{{r.units}}</td><td><span class="pill {{r.signal if fresh else 'insufficient'}}">{{signal_labels[r.signal] if fresh else 'Keine aktuellen Daten'}}</span></td></tr>{% else %}<tr><td colspan="7">Keine passenden Gegenstände.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endmacro %}
+{% macro freshness(shot,fresh) %}
+{% if not shot %}<div class="notice">Noch keine Marktdaten. Der Worker erfasst Daten, sobald die Blizzard-Zugangsdaten eingerichtet sind.</div>
+{% elif not fresh %}<div class="notice">Letzte Marktbeobachtung {{shot.observed_at|utc}}. Keine aktuellen Kaufsignale aufgrund fehlender neuer Daten.</div>{% endif %}
+{% endmacro %}
