@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 — startup and news collector fix
+
+- Disable unused Gunicorn control socket to preserve the read-only, non-root container.
+- Return the official rolling hotfix article in the same list format as forum posts; verify insertion and revision deduplication.
+- Better collector diagnostics, including successful captures, without logging credentials or article text.
+- CI Compose smoke test: start the hardened stack, verify web/DB health and check startup logs, no production credentials.
+
 ## 0.1.0 — initial preview
 
 - Standalone Docker stack, PostgreSQL and Flask dashboard using Guildwatch palette and spacing.

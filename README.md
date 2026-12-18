@@ -1,4 +1,4 @@
-# AuctionHouseRaidWatch · v0.1.0 Preview
+# AuctionHouseRaidWatch · v0.1.1 Preview
 
 Eigenständiges WoW-Forever-Marktdashboard für Raid-Verbrauchsgüter; spätere native Guildwatch-Integration vorbereitet. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
 
@@ -66,4 +66,4 @@ python -m unittest discover -s tests -v
 # RAIDWATCH_TEST_DATABASE_URL=postgresql://raidwatch:test@localhost:5432/raidwatch_test python -m unittest discover -s tests -v
 ```
 
-CI startet separate PostgreSQL-17-Testdatenbank und baut das Docker-Image. Dieser erste Release ist ein entwicklungsfähiger Preview-Stand: kein authentifizierter Live-Test mit deinem Blizzard/AI-Zugang, keine Live-Überprüfung von ah.motrish.de, kein vollständiger Forever-Itemkatalog und keine produktive Freigabe. Die Live-API-Quellen sind community-dokumentiert; ein Fehler wird sichtbar, nicht durch simulierte Preise maskiert.
+CI startet eine separate PostgreSQL-17-Testdatenbank, baut das Docker-Image und prüft den Read-only-Compose-Start. Dieser erste Release ist ein entwicklungsfähiger Preview-Stand: kein authentifizierter Live-Test mit deinem Blizzard/AI-Zugang, keine Live-Überprüfung von ah.motrish.de, kein vollständiger Forever-Itemkatalog und keine produktive Freigabe. Die Live-API-Quellen sind community-dokumentiert; ein Fehler wird sichtbar, nicht durch simulierte Preise maskiert.

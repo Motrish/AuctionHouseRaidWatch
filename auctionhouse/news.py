@@ -99,6 +99,6 @@ def hotfix_post():
         raise TransportError("Official hotfix article parser could not locate article")
     body=text[start:start+20000]
     # The article is rolling; observed time is not a claimed deployment time.
-    return dict(source_key="blizzard:24315281",revision=digest(body),topic="blizzard:24315281",
+    return [dict(source_key="blizzard:24315281",revision=digest(body),topic="blizzard:24315281",
                 title="WoW: Forever — offizielle Hotfixes",url=HOTFIX,
-                published_at=datetime.now(timezone.utc),body=body)
+                published_at=datetime.now(timezone.utc),body=body)]

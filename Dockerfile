@@ -6,4 +6,4 @@ RUN pip install --no-cache-dir -r requirements.txt && groupadd -g 10001 raidwatc
 COPY auctionhouse ./auctionhouse
 USER 10001:10001
 EXPOSE 8080
-CMD ["sh","-c","python -m auctionhouse.cli init && exec gunicorn --bind 0.0.0.0:8080 --workers 2 --threads 2 --access-logfile - 'auctionhouse.app:create_app()'"]
+CMD ["sh","-c","python -m auctionhouse.cli init && exec gunicorn --no-control-socket --bind 0.0.0.0:8080 --workers 2 --threads 2 --access-logfile - 'auctionhouse.app:create_app()'"]

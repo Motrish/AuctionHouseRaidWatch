@@ -76,21 +76,32 @@ def collect_news(s):
     if not s.news_enabled:
         return "News disabled"
     errors=[]
+    details=[]
     count=0
-    for fn in (forum_posts,hotfix_post):
+    fields=("source_key","revision","topic","title","url","published_at","body")
+    for source_name,fn in (("forum_posts",forum_posts),("hotfix_post",hotfix_post)):
         try:
             records=fn()
+            if not isinstance(records,list) or any(
+                not isinstance(n,dict) or any(k not in n for k in fields) for n in records
+            ):
+                raise ValueError("Invalid news collector result")
+            inserted=0
             with connect(s) as c:
                 for n in records:
                     result=c.execute("""INSERT INTO news(source_key,revision,topic,title,url,published_at,observed_at,body)
                        VALUES(%s,%s,%s,%s,%s,%s,now(),%s) ON CONFLICT DO NOTHING""",
-                       tuple(n[k] for k in ("source_key","revision","topic","title","url","published_at","body")))
-                    count+=result.rowcount
+                       tuple(n[k] for k in fields))
+                    inserted+=result.rowcount
+            # Only count records after the source transaction committed successfully.
+            count+=inserted
+            details.append(f"{source_name}: {len(records)} observed, {inserted} new")
         except (TransportError,ValueError,TypeError,KeyError) as exc:
-            errors.append(f"{fn.__name__}: {type(exc).__name__}")
+            errors.append(f"{source_name}: {type(exc).__name__}")
+    summary=f"Stored {count} new revisions" + (" ("+"; ".join(details)+")" if details else "")
     if errors:
-        raise TransportError(f"Stored {count} new revisions; partial source failure: "+", ".join(errors))
-    return f"Stored {count} new revisions"
+        raise TransportError(summary+"; partial source failure: "+", ".join(errors))
+    return summary
 
 def supervised(s,name,interval,callback):
     if not due(s,name,interval):
@@ -98,6 +109,8 @@ def supervised(s,name,interval,callback):
     try:
         detail=callback() or "Completed"
         status="ok"
+        if name in {"capture","market_ai","news"}:
+            log.info("%s: %s",name,detail)
     except Exception as exc:
         # Never log exception bodies from API requests or database drivers.
         detail=str(exc) if isinstance(exc,TransportError) else type(exc).__name__

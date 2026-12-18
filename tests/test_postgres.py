@@ -4,12 +4,15 @@ import unittest
 from dataclasses import replace
 from datetime import timedelta
 from uuid import uuid4
+from unittest.mock import patch
 from auctionhouse.config import load
 from auctionhouse.catalog import load_catalog
 from auctionhouse.statistics import Offer
 from auctionhouse.db import initialize,connect,save_snapshot,overview,history,latest,enqueue,spend,now
 from auctionhouse.app import create_app
 from auctionhouse.events import checkpoint_plan,process_checks
+from auctionhouse.worker import collect_news
+from auctionhouse.http import TransportError
 from psycopg.types.json import Jsonb
 
 @unittest.skipUnless(os.getenv("RAIDWATCH_TEST_DATABASE_URL"),"Separate PostgreSQL test DB not configured")
@@ -75,3 +78,25 @@ class Integration(unittest.TestCase):
             self.assertEqual(ai_client.post("/api/v1/items/13444/analysis",json={},headers={"Origin":s.public_origin}).status_code,202)
         with connect(s) as c:
             self.assertEqual(c.execute("SELECT count(*) AS n FROM item_jobs WHERE market=%s",(s.market,)).fetchone()["n"],1)
+
+    def test_hotfix_ingestion_and_deduplication(self):
+        s=replace(self.s,news_enabled=True)
+        unique=uuid4().hex
+        html=f"<p>Here you will find a list of hotfixes.</p><h2>Hotfixes</h2><p>Test raid update {unique}</p>".encode()
+        with patch("auctionhouse.worker.forum_posts",return_value=[]), patch("auctionhouse.news.request",return_value=(html,{})):
+            self.assertIn("Stored 1 new revisions",collect_news(s))
+            self.assertIn("Stored 0 new revisions",collect_news(s))
+        with connect(s) as c:
+            stored=c.execute("SELECT source_key,body FROM news WHERE body LIKE %s",("%"+unique+"%",)).fetchall()
+            self.assertEqual(len(stored),1)
+            self.assertEqual(stored[0]["source_key"],"blizzard:24315281")
+
+    def test_partial_news_failure_does_not_discard_success(self):
+        s=replace(self.s,news_enabled=True)
+        unique=uuid4().hex
+        html=f"<p>Here you will find a list of hotfixes.</p><p>{unique}</p>".encode()
+        with patch("auctionhouse.worker.forum_posts",side_effect=TransportError("Upstream HTTP 503")), patch("auctionhouse.news.request",return_value=(html,{})):
+            with self.assertRaisesRegex(TransportError,"Stored 1 new revisions"):
+                collect_news(s)
+        with connect(s) as c:
+            self.assertEqual(c.execute("SELECT count(*) AS n FROM news WHERE body LIKE %s",("%"+unique+"%",)).fetchone()["n"],1)

@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime,timezone,timedelta
 from auctionhouse.events import checkpoint_plan,classify
-from auctionhouse.news import extract_posts,digest,plain
+from auctionhouse.news import extract_posts,digest,plain,hotfix_post
 from auctionhouse.catalog import load_catalog
 from auctionhouse.ai import market_report
 from unittest.mock import patch
@@ -31,6 +31,16 @@ class EventTests(unittest.TestCase):
         self.assertEqual(a["body"],"Text")
         post["cooked"]="<p>Edited</p>"
         self.assertNotEqual(a["revision"],extract_posts(topic,[post])[0]["revision"])
+    def test_hotfix_returns_news_collection(self):
+        html=b"<html><p>Here you will find a list of hotfixes.</p><h2>Hotfixes</h2><p>Raid update</p></html>"
+        with patch("auctionhouse.news.request",return_value=(html,{})):
+            result=hotfix_post()
+        self.assertIsInstance(result,list)
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["source_key"],"blizzard:24315281")
+        self.assertIn("Raid update",result[0]["body"])
+        self.assertEqual(result[0]["revision"],digest(result[0]["body"]))
+        self.assertIsNotNone(result[0]["published_at"].tzinfo)
     def test_model_cannot_override_signal(self):
         with patch("auctionhouse.ai.ask",return_value={"summary":"Summary","items":[{"item_id":1,"advice":"buy","reason":"fake"},{"item_id":1,"advice":"normal","reason":"correct"},{"item_id":999,"advice":"normal","reason":"fake"}]}):
             out=market_report(None,[{"item_id":1,"signal":"normal"}],"item")
