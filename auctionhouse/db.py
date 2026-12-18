@@ -6,6 +6,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from .statistics import aggregate,fingerprint,signal,change
 from .catalog import present_catalog
+from .item_visuals import safe_icon_url
 
 UTC=timezone.utc
 
@@ -48,7 +49,12 @@ def save_snapshot(s,offers,catalog,source_at,observed_at=None):
 def localized_catalog(c,s,catalog):
     names=c.execute("SELECT item_id,name FROM item_metadata WHERE region=%s AND locale=%s AND name IS NOT NULL",
                     (s.region,s.item_locale)).fetchall()
-    return present_catalog(catalog,s.item_locale,{r["item_id"]:r["name"] for r in names})
+    result=present_catalog(catalog,s.item_locale,{r["item_id"]:r["name"] for r in names})
+    visuals=c.execute("SELECT item_id,icon_url,tooltip FROM item_visual_metadata WHERE region=%s AND locale=%s",(s.region,s.item_locale)).fetchall()
+    for row in visuals:
+        if row["item_id"] in result:
+            result[row["item_id"]].update(icon_url=safe_icon_url(row["icon_url"]),tooltip=row["tooltip"])
+    return result
 
 def overview(c,s,catalog):
     catalog=localized_catalog(c,s,catalog)

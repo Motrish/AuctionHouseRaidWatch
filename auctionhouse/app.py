@@ -4,6 +4,7 @@ from flask import Flask,render_template,request,jsonify,abort
 from . import __version__
 from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
+from .item_visuals import MEDIA_HOSTS,CATEGORY_SYMBOLS,representative_rows
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
 from .presentation import TASK_NAMES,EVENT_TYPES,STAGES,DIRECTIONS,PROVIDERS,FACTIONS,display_task
@@ -14,11 +15,11 @@ def create_app(settings=None):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        category_labels=CATEGORY_LABELS,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        category_labels=CATEGORY_LABELS,category_symbols=CATEGORY_SYMBOLS,representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     @app.after_request
     def headers(response):
-        response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: "+" ".join("https://"+host for host in MEDIA_HOSTS)+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["Referrer-Policy"]="no-referrer"
         response.headers["X-Frame-Options"]="DENY"
@@ -60,7 +61,7 @@ def create_app(settings=None):
             events=c.execute("""SELECT id,event_type,prediction,announced_at,effective_at,effective_confirmed FROM events
                 WHERE market=%s ORDER BY created_at DESC LIMIT 5""",(s.market,)).fetchall()
             tasks=task_list(c,s)
-        return render_template("dashboard.html",shot=shot,rows=rows,deals=deals,alerts=alerts,report=report,events=events,tasks=tasks,fresh=fresh,item_names={r["item_id"]:r["name"] for r in rows})
+        return render_template("dashboard.html",shot=shot,rows=rows,deals=deals,alerts=alerts,report=report,events=events,tasks=tasks,fresh=fresh,item_lookup={r["item_id"]:r for r in rows})
 
     @app.get("/items")
     def items():
@@ -68,10 +69,15 @@ def create_app(settings=None):
             shot,rows=overview(c,s,catalog)
         query=request.args.get("q","")[:100].casefold()
         cat=request.args.get("category","")
-        categories=sorted({v["category"] for v in catalog.values()})
+        categories=sorted({v["category"] for v in catalog.values()},key=lambda c:CATEGORY_LABELS.get(c,c))
+        if cat not in categories: cat=""
+        selected=request.args.get("item",type=int)
         filtered=[r for r in rows if (not query or query in r["name"].casefold() or query in r["name_en"].casefold() or query in r.get("name_de","").casefold() or query==str(r["item_id"]))
                   and (not cat or r["category"]==cat)]
-        return render_template("items.html",rows=filtered,categories=categories,category=cat,q=query,shot=shot,fresh=is_fresh(shot))
+        if selected not in {r["item_id"] for r in filtered}: selected=None
+        return render_template("items.html",rows=[r for r in filtered if not selected or r["item_id"]==selected],
+                               item_choices=filtered,representatives=representative_rows(rows),categories=categories,
+                               category=cat,selected=selected,q=query,shot=shot,fresh=is_fresh(shot))
 
     @app.get("/items/<int:item_id>")
     def item(item_id):
@@ -155,10 +161,11 @@ def create_app(settings=None):
             tasks=task_list(c,s)
             usage=c.execute("SELECT calls FROM ai_usage WHERE day=(now() AT TIME ZONE 'UTC')::date").fetchone()
             last_analysis=c.execute("SELECT max(created_at) AS at FROM analyses WHERE market=%s AND provider=%s AND model=%s",(s.market,s.provider,s.model)).fetchone()["at"]
+            visual_count=c.execute("SELECT count(*) AS n FROM item_visual_metadata WHERE region=%s AND locale=%s AND icon_url IS NOT NULL",(s.region,s.item_locale)).fetchone()["n"]
             verified=c.execute("SELECT count(*) AS n FROM item_metadata WHERE region=%s AND locale=%s AND name IS NOT NULL",(s.region,s.item_locale)).fetchone()["n"]
         return render_template("system.html",tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
             last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
-            item_locale=s.item_locale)
+            item_locale=s.item_locale,visual_count=visual_count)
 
     return app

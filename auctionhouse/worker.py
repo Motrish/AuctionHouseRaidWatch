@@ -11,6 +11,8 @@ from .ai import market_report
 from .news import forum_posts,hotfix_post
 from .events import process_news,process_checks
 from .http import TransportError
+from .item_visuals import CATEGORY_REPRESENTATIVES
+from psycopg.types.json import Jsonb
 
 log=logging.getLogger("raidwatch.worker")
 
@@ -97,6 +99,40 @@ def refresh_item_names(s,blizzard,catalog):
             missing+=1
     return f"Itemnamen: {found} aktualisiert, {missing} ohne API-Übersetzung, {max(0,len(pending)-8)} ausstehend"
 
+def refresh_item_visuals(s,blizzard,catalog):
+    if not s.blizzard_id or not s.blizzard_secret:
+        return "Item-Icons: Blizzard-Zugangsdaten fehlen"
+    with connect(s) as c:
+        rows=c.execute("SELECT item_id,icon_url,tooltip,last_attempt FROM item_visual_metadata WHERE region=%s AND locale=%s",(s.region,s.item_locale)).fetchall()
+    checked={r["item_id"]:r for r in rows}
+    cutoff=now()
+    pending=[i for i in catalog if i not in checked or checked[i]["last_attempt"]<=cutoff-timedelta(days=7 if checked[i]["icon_url"] and checked[i]["tooltip"] else 1)]
+    representatives=set(CATEGORY_REPRESENTATIVES.values())
+    pending.sort(key=lambda i:(i in checked,i not in representatives))
+    start=time.monotonic()
+    found=missing=failed=0
+    for i in pending[:12]:
+        if time.monotonic()-start>20: break
+        try:
+            icon,tooltip=blizzard.item_visual(i,s.item_locale)
+        except TransportError as exc:
+            # Authentication, rate limit and service-wide failures should not fan out.
+            if str(exc).startswith(("Upstream HTTP 401","Upstream HTTP 403","Upstream HTTP 429","Upstream HTTP 5","Upstream connection")):
+                raise
+            failed+=1
+            icon=tooltip=None
+        with connect(s) as c:
+            c.execute("""INSERT INTO item_visual_metadata(region,locale,item_id,icon_url,tooltip,last_attempt)
+                VALUES(%s,%s,%s,%s,%s,now()) ON CONFLICT(region,locale,item_id) DO UPDATE SET
+                icon_url=COALESCE(excluded.icon_url,item_visual_metadata.icon_url),
+                tooltip=COALESCE(excluded.tooltip,item_visual_metadata.tooltip),last_attempt=now()""",
+                (s.region,s.item_locale,i,icon,Jsonb(tooltip) if tooltip else None))
+        if icon: found+=1
+        else: missing+=1
+    summary=f"Item-Icons: {found} aktualisiert, {missing} ohne Icon, {len(pending)-found-missing} ausstehend"
+    if failed: raise TransportError(summary+f", {failed} fehlerhafte API-Antworten")
+    return summary
+
 def collect_news(s):
     if not s.news_enabled:
         return "News disabled"
@@ -169,6 +205,7 @@ def run():
                     supervised(s,"event_checks",5,lambda:process_checks(s))
                     supervised(s,"item_ai",1,lambda:item_jobs(s,catalog))
                     supervised(s,"item_names",15,lambda:refresh_item_names(s,blizzard,catalog))
+                    supervised(s,"item_visuals",5,lambda:refresh_item_visuals(s,blizzard,catalog))
                     time.sleep(10)
         except psycopg.Error:
             log.warning("Database unavailable; retry in 20 seconds")

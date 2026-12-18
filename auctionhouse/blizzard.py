@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 import time
 from .http import json_request, TransportError
 from .statistics import normalize
+from .item_visuals import safe_icon_url,tooltip_metadata
 
 class Blizzard:
     def __init__(self, settings):
@@ -53,6 +54,28 @@ class Blizzard:
         if not isinstance(name,str) or not name.strip() or len(name)>250:
             raise TransportError("Invalid localized item name")
         return name.strip()
+
+    def item_visual(self,item_id,locale):
+        # Resolve the original game icon by ID, never by a guessed filename.
+        try:
+            doc,_=self.get(f"/data/wow/item/{item_id}",namespace="static",locale=locale)
+        except TransportError as exc:
+            if str(exc)=="Upstream HTTP 404": return None,None
+            raise
+        if not isinstance(doc,dict) or doc.get("id")!=item_id:
+            raise TransportError("Unexpected item metadata response")
+        tooltip=tooltip_metadata(doc,locale)
+        try:
+            media,_=self.get(f"/data/wow/media/item/{item_id}",namespace="static",locale=locale)
+        except TransportError as exc:
+            if str(exc)=="Upstream HTTP 404": return None,tooltip
+            raise
+        if not isinstance(media,dict) or media.get("id")!=item_id:
+            raise TransportError("Unexpected item media response")
+        assets=media.get("assets",[])
+        if not isinstance(assets,list): raise TransportError("Invalid item media response")
+        icon=next((url for a in assets if isinstance(a,dict) and a.get("key")=="icon" and (url:=safe_icon_url(a.get("value")))),None)
+        return icon,tooltip
 
     def fetch(self, tracked):
         base=f"/data/wow/ruleset/{self.s.ruleset}/auctions"

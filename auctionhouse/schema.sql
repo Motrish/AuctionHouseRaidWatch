@@ -58,3 +58,10 @@ CREATE TABLE IF NOT EXISTS item_metadata (
  name text, last_attempt timestamptz NOT NULL, last_success timestamptz, status text NOT NULL,
  PRIMARY KEY(region,locale,item_id)
 );
+
+-- Additive, locale-specific display metadata; existing snapshots and names stay intact.
+CREATE TABLE IF NOT EXISTS item_visual_metadata (
+ region text NOT NULL, locale text NOT NULL, item_id integer NOT NULL,
+ icon_url text, tooltip jsonb, last_attempt timestamptz NOT NULL,
+ PRIMARY KEY(region,locale,item_id)
+);

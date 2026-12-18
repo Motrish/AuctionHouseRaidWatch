@@ -1,4 +1,4 @@
-# AuctionHouseRaidWatch · v0.1.2 Preview
+# AuctionHouseRaidWatch · v0.1.3 Preview
 
 Eigenständiges WoW-Forever-Marktdashboard für Raid-Verbrauchsgüter; spätere native Guildwatch-Integration vorbereitet. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
 
@@ -33,6 +33,12 @@ Web-App: Port 8091, standardmäßig ausschließlich Loopback. Falls Nginx Proxy 
 ## Sprache
 
 Die Oberfläche und KI-Berichte sind deutsch. `WOW_ITEM_LOCALE=de_DE` ist der Standard; `en_GB` zeigt englische Gegenstandsnamen. Deutsche Kataloganzeigen sind als nicht API-verifizierte Übersetzungen gekennzeichnet, bis der Worker den entsprechenden Namen aus der lokalisierten statischen Forever-API bestätigt hat. Der Worker lädt bis zu acht Namen alle 15 Minuten, speichert sie separat in PostgreSQL und behält bei 404/fehlender Übersetzung den Katalog oder einen früher bestätigten Namen. Die Item-ID und die gesamte Preis- bzw. Ereignishistorie bleiben unverändert. Englische Originalnamen bleiben durchsuchbar. Original-Bluepost-Titel werden nicht als offizielle deutsche Übersetzungen ausgegeben.
+
+## Marktfilter und Item-Tooltips
+
+Marktübersicht: Kategorien und Gegenstände als Icon-Buttons mit deutschen Namen, einzeln auswählbar. Suche, Kategorie und Item lassen sich kombinieren; „Alle Gegenstände“ hebt den Itemfilter auf. Die Gegenstandsdetailseite bleibt über den Item-Link erreichbar. Der Preisverlauf im Dashboard verwendet ebenfalls Kategorie- und Item-Buttons statt Dropdowns.
+
+Der Worker lädt Original-Icon-URLs über `/data/wow/media/item/{id}` und lokalisierte Beschreibungen/Qualität über `/data/wow/item/{id}` aus dem statischen Forever-Namespace; beide Antworten werden auf die angefragte ID geprüft. Bis zu zwölf Gegenstände alle fünf Minuten, Kategorievertreter bevorzugt. Tooltip-Daten werden separat in PostgreSQL gespeichert; die Erweiterung ist additiv. Bei fehlenden Medien oder Spielbeschreibungen bleiben neutrale Platzhalter bzw. Kataloginformationen sichtbar. Die Bilder werden ausschließlich von zugelassenen offiziellen Blizzard-CDNs geladen (keine Browser-API-Keys, keine fremden Tooltip-Skripte). Original-URLs und Beschreibungen hängen von der tatsächlichen Forever-API ab. Der Fortschritt wird in der Systemdiagnose angezeigt.
 
 ## KI
 

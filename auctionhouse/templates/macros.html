@@ -1,6 +1,15 @@
+{% macro item_icon(r,category=none) -%}
+<span class="wow-icon" aria-hidden="true"><span class="icon-fallback">{{category_symbols.get(category or r.category,'◆')}}</span>{% if r.icon_url %}<img src="{{r.icon_url}}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}</span>
+{%- endmacro %}
+{% macro item_tooltip(r) -%}
+data-item-tooltip='{{dict(name=r.name,category=r.category_label|default(''),id=r.item_id|default(r.id),quality=(r.tooltip or {}).get('quality') if r.tooltip is defined else none,lines=(r.tooltip or {}).get('lines',[]) if r.tooltip is defined else [],icon=r.icon_url|default(none),price=r.market|money if r.market is defined else none)|tojson}}'
+{%- endmacro %}
+{% macro item_link(r) -%}
+<a class="item-link" href="{{url_for('item',item_id=r.item_id|default(r.id))}}" {{item_tooltip(r)}}>{{item_icon(r)}}<span>{{r.name}}</span></a>
+{%- endmacro %}
 {% macro row_table(rows,fresh) %}
 <div class="table-wrap"><table><thead><tr><th>Gegenstand</th><th>Marktpreis</th><th>Niedrigstes Angebot</th><th>7T-Referenz</th><th>Abweichung</th><th>Stück</th><th>Signal</th></tr></thead><tbody>
-{% for r in rows %}<tr><td><a href="/items/{{r.item_id}}">{{r.name}}</a><small>{{r.category_label}} · #{{r.item_id}}</small></td><td class="price">{{r.market|money}}</td><td>{{r.minimum|money}}</td><td>{{r.reference|default(none)|money}}</td><td class="{{'positive' if r.delta is not none and r.delta<0 else 'negative' if r.delta is not none and r.delta>0 else ''}}">{{r.delta|string+' %' if r.delta is not none else '—'}}</td><td>{{r.units}}</td><td><span class="pill {{r.signal if fresh else 'insufficient'}}">{{signal_labels[r.signal] if fresh else 'Keine aktuellen Daten'}}</span></td></tr>{% else %}<tr><td colspan="7">Keine passenden Gegenstände.</td></tr>{% endfor %}
+{% for r in rows %}<tr><td>{{item_link(r)}}<small>{{r.category_label}} · #{{r.item_id}}</small></td><td class="price">{{r.market|money}}</td><td>{{r.minimum|money}}</td><td>{{r.reference|default(none)|money}}</td><td class="{{'positive' if r.delta is not none and r.delta<0 else 'negative' if r.delta is not none and r.delta>0 else ''}}">{{r.delta|string+' %' if r.delta is not none else '—'}}</td><td>{{r.units}}</td><td><span class="pill {{r.signal if fresh else 'insufficient'}}">{{signal_labels[r.signal] if fresh else 'Keine aktuellen Daten'}}</span></td></tr>{% else %}<tr><td colspan="7">Keine passenden Gegenstände.</td></tr>{% endfor %}
 </tbody></table></div>
 {% endmacro %}
 {% macro freshness(shot,fresh) %}
