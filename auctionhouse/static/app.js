@@ -29,8 +29,36 @@ if(canvas){
   }
   async function load(){const id=++requestId;status.textContent="Lade Preisverlauf …";try{const result=await fetch("/api/v1/items/"+item+"/history?days="+days);if(!result.ok)throw Error();const json=await result.json();if(id!==requestId)return;points=json.points;status.textContent=points.length?points.length+" Zeitpunkte · Preise in Gold · Angebotsdaten, keine Verkäufe":"Keine historischen Beobachtungen.";}catch{if(id!==requestId)return;points=[];status.textContent="Preisdaten momentan nicht verfügbar.";}draw();}
   document.querySelectorAll("[data-days]").forEach(b=>b.addEventListener("click",()=>{days=Number(b.dataset.days);document.querySelectorAll("[data-days]").forEach(x=>x.classList.toggle("active",x===b));load();}));
-  document.getElementById("chart-item")?.addEventListener("change",e=>{item=Number(e.target.value);load();});
+  const picker=document.querySelector("[data-chart-picker]");
+  if(picker){
+    const categories=[...picker.querySelectorAll("[data-chart-category]")], choices=[...picker.querySelectorAll("[data-chart-item]")];
+    const selectedLabel=document.querySelector("[data-chart-selected]");
+    function choose(b,refresh=true){if(!b)return;item=Number(b.dataset.chartItem);choices.forEach(x=>x.setAttribute("aria-pressed",String(x===b)));if(selectedLabel)selectedLabel.textContent=b.querySelector("span:last-child")?.textContent||"";if(refresh)load();}
+    categories.forEach(b=>b.addEventListener("click",()=>{const category=b.dataset.chartCategory;categories.forEach(x=>x.setAttribute("aria-pressed",String(x===b)));choices.forEach(x=>x.hidden=Boolean(category)&&x.dataset.category!==category);const visible=choices.filter(x=>!x.hidden);if(!visible.some(x=>Number(x.dataset.chartItem)===item))choose(visible[0]);}));
+    choices.forEach(b=>b.addEventListener("click",()=>choose(b)));
+    choose(choices.find(b=>Number(b.dataset.chartItem)===item)||choices.find(b=>!b.hidden),false);
+  }
   window.addEventListener("resize",draw);load();
 }
 const analyze=document.getElementById("analyze");
 if(analyze){const status=document.getElementById("analysis-status");const queue=async()=>{analyze.disabled=true;try{const r=await fetch("/api/v1/items/"+Number(analyze.dataset.item)+"/analysis",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw Error();status.textContent="Analyse eingeplant. Ergebnisse werden nach Verarbeitung beim Neuladen angezeigt.";}catch{status.textContent="Analyse nicht verfügbar.";analyze.disabled=false;}};analyze.addEventListener("click",queue);queue();}
+
+// Accessible hover/focus tooltips stay above scroll containers; all upstream text is inserted as text.
+document.querySelectorAll(".wow-icon img").forEach(img=>{const fallback=()=>{img.hidden=true;};img.addEventListener("error",fallback);if(img.complete&&!img.naturalWidth)fallback();});
+const tooltip=document.createElement("div");tooltip.className="item-tooltip";tooltip.id="item-tooltip";tooltip.setAttribute("role","tooltip");tooltip.hidden=true;document.body.append(tooltip);
+let tooltipTarget=null;
+function hideTooltip(){tooltipTarget?.removeAttribute("aria-describedby");tooltipTarget=null;tooltip.hidden=true;}
+function showTooltip(target){
+  let data;try{data=JSON.parse(target.dataset.itemTooltip);}catch{return;}
+  if(tooltipTarget!==target)hideTooltip();tooltipTarget=target;tooltip.replaceChildren();
+  const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true);if(icon){icon.querySelectorAll("img").forEach(img=>img.addEventListener("error",()=>img.hidden=true));heading.append(icon);}
+  const name=document.createElement("strong");name.textContent=data.name;heading.append(name);tooltip.append(heading);
+  const add=(value,cls)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;tooltip.append(p);};
+  add([data.quality,data.category,"Item #"+data.id].filter(Boolean).join(" · "),"tooltip-meta");
+  if(Array.isArray(data.lines)&&data.lines.length)data.lines.forEach(line=>add(line));else add("Keine Spielbeschreibung verfügbar.","tooltip-meta");
+  if(data.price&&data.price!=="—")add("Marktpreis: "+data.price,"tooltip-price");
+  tooltip.hidden=false;target.setAttribute("aria-describedby",tooltip.id);positionTooltip();
+}
+function positionTooltip(){if(!tooltipTarget||tooltip.hidden)return;if(tooltipTarget.hidden){hideTooltip();return;}const r=tooltipTarget.getBoundingClientRect();const gap=9;const w=tooltip.offsetWidth,h=tooltip.offsetHeight;tooltip.style.left=Math.max(10,Math.min(r.left,window.innerWidth-w-10))+"px";tooltip.style.top=Math.max(10,Math.min(r.bottom+gap+h<=window.innerHeight?r.bottom+gap:r.top-gap-h,window.innerHeight-h-10))+"px";}
+document.querySelectorAll("[data-item-tooltip]").forEach(el=>{el.addEventListener("pointerenter",e=>{if(e.pointerType!=="touch")showTooltip(el);});el.addEventListener("pointerleave",()=>{if(document.activeElement!==el&&tooltipTarget===el)hideTooltip();});el.addEventListener("focus",()=>showTooltip(el));el.addEventListener("blur",()=>{if(tooltipTarget===el)hideTooltip();});});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});window.addEventListener("scroll",hideTooltip,true);window.addEventListener("resize",positionTooltip);

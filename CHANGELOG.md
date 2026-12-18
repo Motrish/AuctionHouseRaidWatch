@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 — Icon navigation and item tooltips
+
+- Two-level, icon-led category and individual item filters; no dropdown in the market overview or dashboard chart picker.
+- Validated localized item metadata and official icon URLs, persisted separately; neutral fallback for unavailable assets.
+- Accessible hover/focus tooltips on market, dashboard, item and event views; strict media allowlist.
+- UI route, selection, metadata URL and PostgreSQL cache regression coverage.
+
 ## 0.1.2 — German item names and AI diagnostics
 
 - German display names and categories by default; local catalog translations are explicitly distinguished from Blizzard API-confirmed names. English aliases remain searchable.

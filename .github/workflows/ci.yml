@@ -44,6 +44,10 @@ jobs:
           if docker compose logs auctionhouseraidwatch | grep -E 'Control server error|Read-only file system|Traceback'; then
             echo "Unexpected startup error"; exit 1
           fi
+      - name: Browser filter regression
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          node tests/browser_filters.cjs
       - name: Compose smoke test logs
         if: failure()
         run: docker compose logs --no-color

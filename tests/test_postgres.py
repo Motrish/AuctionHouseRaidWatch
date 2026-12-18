@@ -11,7 +11,7 @@ from auctionhouse.statistics import Offer
 from auctionhouse.db import initialize,connect,save_snapshot,overview,history,latest,enqueue,spend,now,localized_catalog
 from auctionhouse.app import create_app
 from auctionhouse.events import checkpoint_plan,process_checks
-from auctionhouse.worker import collect_news,refresh_item_names
+from auctionhouse.worker import collect_news,refresh_item_names,refresh_item_visuals
 from auctionhouse.http import TransportError
 from psycopg.types.json import Jsonb
 
@@ -127,6 +127,30 @@ class Integration(unittest.TestCase):
         status=client.get("/system")
         self.assertEqual(status.status_code,200)
         self.assertNotIn(b"fake",status.data)
+
+    def test_visual_cache_additive_refresh_and_fallback(self):
+        from unittest.mock import Mock
+        s=replace(self.s,region="visual-"+uuid4().hex,item_locale="de_DE",blizzard_id="fake",blizzard_secret="fake")
+        subset={13444:self.catalog[13444],13443:self.catalog[13443]}
+        icon="https://render.worldofwarcraft.com/eu/icons/56/inv_potion_76.jpg"
+        upstream=Mock()
+        upstream.item_visual.side_effect=lambda i,l:(icon,{"quality":"Gewöhnlich","lines":["Testbeschreibung"]}) if i==13444 else (None,None)
+        self.assertIn("1 aktualisiert, 1 ohne Icon",refresh_item_visuals(s,upstream,subset))
+        with connect(s) as c:
+            loc=localized_catalog(c,s,subset)
+            self.assertEqual(loc[13444]["icon_url"],icon)
+            self.assertEqual(loc[13444]["tooltip"]["lines"],["Testbeschreibung"])
+            self.assertIsNone(loc[13443]["icon_url"])
+            self.assertNotIn("icon_url",localized_catalog(c,replace(s,item_locale="en_GB"),subset)[13444])
+            c.execute("UPDATE item_visual_metadata SET last_attempt=now()-interval '10 days' WHERE region=%s",(s.region,))
+        upstream.item_visual.side_effect=None;upstream.item_visual.return_value=(None,None)
+        refresh_item_visuals(s,upstream,subset)
+        initialize(s)
+        with connect(s) as c:
+            self.assertEqual(localized_catalog(c,s,subset)[13444]["icon_url"],icon)
+        client=create_app(s).test_client()
+        self.assertIn(icon.encode(),client.get("/items?category=Potions&item=13444").data)
+        self.assertIn(b"Testbeschreibung",client.get("/items/13444").data)
 
     def test_system_ai_configuration_error_is_explicit(self):
         s=replace(self.s,provider="nvidia",model="test-model",ai_key="")
