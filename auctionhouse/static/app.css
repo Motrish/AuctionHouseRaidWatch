@@ -30,9 +30,28 @@
 .market-filters .filter-group h2{font-size:13px;margin-bottom:6px}
 @media(max-width:600px){.compact-filters .wow-icon{width:30px;height:30px;flex-basis:30px}}
 
-.chart-quotes{display:flex;flex-wrap:wrap;gap:12px 24px;padding:12px 0;border-bottom:1px solid var(--line);margin-bottom:8px}
-.chart-quotes>div{min-width:105px;flex:1}
+/* Selected item and its direct recipe ingredients sit beside the current quotes. */
+.chart-panel{container:chart-panel / inline-size}
+.chart-summary{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:start;gap:16px;padding:12px 0 16px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.chart-item-details,.chart-quotes{min-width:0}
+.chart-item-detail[hidden],.chart-quotes [hidden]{display:none}
+.chart-selected-item .item-link{font-size:15px;overflow-wrap:anywhere}
+.chart-selected-item .wow-icon{width:46px;height:46px;flex-basis:46px}
+.chart-materials{display:grid;gap:8px;margin-top:8px}
+.chart-recipe-label{font-size:12px;margin-bottom:4px;overflow-wrap:anywhere}
+.chart-ingredients{list-style:none;padding:0;margin:0;display:grid;gap:4px}
+.chart-ingredients li{display:flex;align-items:center;gap:6px;min-width:0}
+.chart-material-qty{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:28px;flex-shrink:0}
+.chart-ingredients .item-link{font-size:12px;font-weight:500;gap:6px;min-width:0;overflow-wrap:anywhere}
+.chart-ingredients .wow-icon{width:24px;height:24px;flex-basis:24px}
+.chart-quotes{display:grid;gap:10px;padding-left:16px;border-left:1px solid var(--line)}
 .chart-quotes strong{display:block;color:var(--gold);font-size:1.04rem;overflow-wrap:anywhere}
 .chart-quotes small,.craft-quote{display:block}
+.chart-quotes [data-chart-verdict]:empty{display:none}
+.chart-quotes [data-chart-craft-note]{font-size:11px}
+@container chart-panel (max-width:430px){
+  .chart-summary{grid-template-columns:minmax(0,1fr);gap:12px}
+  .chart-quotes{border-left:0;border-top:1px solid var(--line);padding-left:0;padding-top:12px}
+}
 .recipe-variant{margin:12px 0;padding-top:12px;border-top:1px solid var(--line)}
 .recipe-variant h3{margin:0}

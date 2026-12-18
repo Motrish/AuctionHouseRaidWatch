@@ -55,6 +55,11 @@ class ItemFilterTests(unittest.TestCase):
         tags=Markup(r.data).tags;self.assertNotIn('select',[t for t,_ in tags])
         self.assertEqual(len([v for t,v in tags if t=='button' and 'data-chart-item' in v]),len(self.rows))
         self.assertTrue(any(v.get('data-chart-item')=='13444' and v.get('aria-pressed')=='true' for t,v in tags))
+        details=[v for t,v in tags if 'data-chart-detail' in v]
+        self.assertEqual(len(details),len(self.rows))
+        self.assertEqual([v['data-chart-detail'] for v in details if 'hidden' not in v],['13444'])
+        self.assertIn(b'data-material-id="13463" data-material-quantity="3"',r.data)
+        self.assertIn(b'data-material-id="8925" data-material-quantity="1"',r.data)
         self.assertEqual(self.client.get('/items/13444').status_code,200)
     def test_wowhead_frame_isolation_and_locale(self):
         page=self.client.get('/items?category=Potions&item=13444')
