@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
   const browser = await chromium.launch({channel:'chrome',headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1440,height:1000}});
+    await page.route("https://wow.zamimg.com/js/tooltips.js",route=>route.abort());
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     const base=process.env.RAIDWATCH_BROWSER_URL || 'http://127.0.0.1:8091';
     await page.goto(base+'/items');

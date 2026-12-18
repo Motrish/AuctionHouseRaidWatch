@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 import unittest
 from contextlib import contextmanager
 from html.parser import HTMLParser
@@ -55,6 +56,34 @@ class ItemFilterTests(unittest.TestCase):
         self.assertEqual(len([v for t,v in tags if t=='button' and 'data-chart-item' in v]),len(self.rows))
         self.assertTrue(any(v.get('data-chart-item')=='13444' and v.get('aria-pressed')=='true' for t,v in tags))
         self.assertEqual(self.client.get('/items/13444').status_code,200)
+    def test_wowhead_frame_isolation_and_locale(self):
+        page=self.client.get('/items?category=Potions&item=13444')
+        csp=page.headers['Content-Security-Policy']
+        self.assertIn("script-src 'self';",csp)
+        self.assertNotIn('zamimg.com',csp)
+        self.assertNotIn('unsafe-inline',csp)
+        self.assertIn('frame-src \'self\'',csp)
+        self.assertEqual(page.headers['X-Frame-Options'],'DENY')
+        self.assertTrue(any(v.get('data-wowhead-url')=='/tooltip/wowhead/13444' for _,v in Markup(page.data).tags))
+        frame=self.client.get('/tooltip/wowhead/13444')
+        self.assertEqual(frame.status_code,200)
+        self.assertEqual(frame.headers['X-Frame-Options'],'SAMEORIGIN')
+        frame_csp=frame.headers['Content-Security-Policy']
+        self.assertIn('sandbox allow-scripts',frame_csp)
+        self.assertNotIn('allow-same-origin',frame_csp)
+        self.assertIn("form-action 'none'",frame_csp)
+        self.assertIn("connect-src https://nether.wowhead.com https://www.wowhead.com",frame_csp)
+        self.assertIn(b'data-locale="3"',frame.data)
+        self.assertIn(b'https://wow.zamimg.com/js/tooltips.js',frame.data)
+        self.assertNotIn(b'BLIZZARD_CLIENT_SECRET',frame.data)
+        self.assertNotIn(b'app.js',frame.data)
+        self.assertEqual(self.client.get('/tooltip/wowhead/999999999').status_code,404)
+        english=create_app(replace(load(),item_locale='en_GB')).test_client()
+        self.assertIn(b'data-locale="0"',english.get('/tooltip/wowhead/13444').data)
+        disabled=create_app(replace(load(),wowhead_tooltips=False)).test_client()
+        self.assertNotIn(b'data-wowhead-url=',disabled.get('/items?q=13444').data)
+        self.assertEqual(disabled.get('/tooltip/wowhead/13444').status_code,404)
+        self.assertIn("frame-src 'none'",disabled.get('/items').headers['Content-Security-Policy'])
     def test_media_validation_and_localized_tooltip(self):
         for invalid in ('http://render.worldofwarcraft.com/eu/icons/56/a.jpg','https://render.worldofwarcraft.com.evil.example/eu/icons/56/a.jpg','https://render.worldofwarcraft.com@evil.example/eu/icons/56/a.jpg','https://render.worldofwarcraft.com/eu/icons/56/a.svg','https://render.worldofwarcraft.com/eu/icons/56/a.jpg?token=x','https://render.worldofwarcraft.com:443/eu/icons/56/a.jpg'):
             self.assertIsNone(safe_icon_url(invalid))

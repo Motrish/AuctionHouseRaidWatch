@@ -28,6 +28,7 @@ class Settings:
     ai_daily_limit: int
     news_enabled: bool
     item_locale: str = "de_DE"
+    wowhead_tooltips: bool = True
 
     @property
     def market(self):
@@ -81,4 +82,5 @@ def load():
                     integer("AI_ANALYSIS_INTERVAL_MINUTES",30,10,1440), integer("NEWS_POLL_INTERVAL_MINUTES",15,10,1440),
                     provider, os.getenv("AI_MODEL","").strip(), os.getenv(keys[provider],"").strip() if keys[provider] else "",
                     os.getenv("BLIZZARD_CLIENT_ID",""), os.getenv("BLIZZARD_CLIENT_SECRET",""),
-                    integer("AI_MAX_CALLS_PER_UTC_DAY",120,1,2000), os.getenv("NEWS_ENABLED","true").lower()=="true", item_locale)
+                    integer("AI_MAX_CALLS_PER_UTC_DAY",120,1,2000), os.getenv("NEWS_ENABLED","true").lower()=="true", item_locale,
+                    os.getenv("WOWHEAD_TOOLTIPS_ENABLED","true").lower()=="true")

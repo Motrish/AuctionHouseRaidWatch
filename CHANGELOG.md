@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 — Wowhead Forever tooltips
+
+- Official Wowhead Forever tooltips as primary source, German with English fallback, retaining existing local tooltip and icon filters.
+- Opaque-origin sandbox with independent CSP; no third-party code in the main document and no application data shared with the widget.
+- Optional environment switch, deterministic browser regressions and external live probe.
+
 ## 0.1.3 — Icon navigation and item tooltips
 
 - Two-level, icon-led category and individual item filters; no dropdown in the market overview or dashboard chart picker.
