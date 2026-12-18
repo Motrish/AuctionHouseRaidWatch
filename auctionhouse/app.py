@@ -4,7 +4,7 @@ from flask import Flask,render_template,request,jsonify,abort
 from . import __version__
 from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
-from .item_visuals import MEDIA_HOSTS,CATEGORY_SYMBOLS,representative_rows
+from .item_visuals import MEDIA_HOSTS,WOWHEAD_ICON_HOST,forever_icon_url,representative_rows
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
 from .presentation import TASK_NAMES,EVENT_TYPES,STAGES,DIRECTIONS,PROVIDERS,FACTIONS,display_task
@@ -15,7 +15,7 @@ def create_app(settings=None):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        wowhead_tooltips=s.wowhead_tooltips,category_labels=CATEGORY_LABELS,category_symbols=CATEGORY_SYMBOLS,representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        wowhead_tooltips=s.wowhead_tooltips,category_labels=CATEGORY_LABELS,all_filter_icon={"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     @app.after_request
     def headers(response):
@@ -28,7 +28,7 @@ def create_app(settings=None):
                 "frame-src 'none'; frame-ancestors 'self'; form-action 'none'; sandbox allow-scripts")
             response.headers["X-Frame-Options"]="SAMEORIGIN"
         else:
-            response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: "+" ".join("https://"+host for host in MEDIA_HOSTS)+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; frame-src "+("'self'" if s.wowhead_tooltips else "'none'")
+            response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: "+" ".join("https://"+host for host in (*MEDIA_HOSTS,WOWHEAD_ICON_HOST))+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; frame-src "+("'self'" if s.wowhead_tooltips else "'none'")
             response.headers["X-Frame-Options"]="DENY"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["Referrer-Policy"]="no-referrer"
@@ -182,6 +182,6 @@ def create_app(settings=None):
         return render_template("system.html",tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
             last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
-            item_locale=s.item_locale,visual_count=visual_count)
+            item_locale=s.item_locale,visual_count=visual_count,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))
 
     return app

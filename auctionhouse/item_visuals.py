@@ -1,10 +1,23 @@
-"""Validated, localized item presentation data. Only official Blizzard media URLs."""
+"""Validated item media: pinned Forever icon identities and optional Blizzard media."""
+import json
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 MEDIA_HOSTS=("render.worldofwarcraft.com","render-eu.worldofwarcraft.com","render-us.worldofwarcraft.com","render-kr.worldofwarcraft.com","render-tw.worldofwarcraft.com")
-CATEGORY_REPRESENTATIVES={"Flasks":13510,"Elixirs":13454,"Potions":13444,"Weapon buffs":12404,"Food":13928,"Materials":13468,"Enchanting":14344,"Other":20520}
-CATEGORY_SYMBOLS={"Flasks":"⚗","Elixirs":"✦","Potions":"✚","Weapon buffs":"⚔","Food":"🍖","Materials":"❋","Enchanting":"✧","Other":"◆"}
+CATEGORY_REPRESENTATIVES={"Flasks":13510,"Elixirs":13454,"Potions":13444,"Weapon buffs":12404,"Food":18254,"Materials":13468,"Enchanting":14344,"Other":20520}
+WOWHEAD_ICON_HOST="wow.zamimg.com"
+# Source: official Forever (dataEnv=16) tooltip responses, by exact item ID.
+# The additional 4496 entry is the real bag icon for the two reset controls.
+FOREVER_ICONS=json.loads((Path(__file__).parent/"data"/"forever_icons.json").read_text(encoding="utf-8"))["items"]
+
+def forever_icon_url(item_id):
+    metadata=FOREVER_ICONS.get(str(item_id),{})
+    filename=metadata.get("icon")
+    if not isinstance(filename,str) or not re.fullmatch(r"[a-z0-9_-]{1,128}",filename):
+        return None
+    return f"https://{WOWHEAD_ICON_HOST}/images/wow/icons/large/{filename}.jpg"
+
 
 def safe_icon_url(value):
     if not isinstance(value,str) or len(value)>512:

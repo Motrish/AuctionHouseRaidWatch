@@ -21,6 +21,7 @@ window.WH={Types:{ITEM:3},dataEnv:{CLASSICPLUS:16},Tooltips:{
   await page.addInitScript(()=>window.addEventListener('message',e=>{if(e.data?.type==='raidwatch-wowhead')console.log('Frame message:',e.origin,JSON.stringify(e.data));}));
   const base=process.env.RAIDWATCH_BROWSER_URL||'http://127.0.0.1:8091';
   await page.route('https://wow.zamimg.com/js/tooltips.js',r=>r.fulfill({contentType:'text/javascript',body:provider}));
+    await page.route("https://wow.zamimg.com/images/wow/icons/large/*.jpg",route=>route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r1sAAAAASUVORK5CYII=','base64')}));
   const requests=[];page.on('request',r=>{if(r.url().includes('/tooltip/wowhead/'))requests.push(r.url())});
   await page.goto(base+'/items?category=Potions');
   assert.equal(requests.length,0,'no Wowhead lookup without user interaction');

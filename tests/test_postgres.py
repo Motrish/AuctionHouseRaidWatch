@@ -130,6 +130,7 @@ class Integration(unittest.TestCase):
 
     def test_visual_cache_additive_refresh_and_fallback(self):
         from unittest.mock import Mock
+        from auctionhouse.item_visuals import forever_icon_url
         s=replace(self.s,region="visual-"+uuid4().hex,item_locale="de_DE",blizzard_id="fake",blizzard_secret="fake")
         subset={13444:self.catalog[13444],13443:self.catalog[13443]}
         icon="https://render.worldofwarcraft.com/eu/icons/56/inv_potion_76.jpg"
@@ -138,16 +139,19 @@ class Integration(unittest.TestCase):
         self.assertIn("1 aktualisiert, 1 ohne Icon",refresh_item_visuals(s,upstream,subset))
         with connect(s) as c:
             loc=localized_catalog(c,s,subset)
-            self.assertEqual(loc[13444]["icon_url"],icon)
+            self.assertEqual(loc[13444]["icon_url"],forever_icon_url(13444))
+            self.assertEqual(loc[13444]["icon_fallback_url"],icon)
             self.assertEqual(loc[13444]["tooltip"]["lines"],["Testbeschreibung"])
-            self.assertIsNone(loc[13443]["icon_url"])
-            self.assertNotIn("icon_url",localized_catalog(c,replace(s,item_locale="en_GB"),subset)[13444])
+            self.assertEqual(loc[13443]["icon_url"],forever_icon_url(13443))
+            self.assertIsNone(loc[13443]["icon_fallback_url"])
+            self.assertEqual(localized_catalog(c,replace(s,item_locale="en_GB"),subset)[13444]["icon_url"],forever_icon_url(13444))
             c.execute("UPDATE item_visual_metadata SET last_attempt=now()-interval '10 days' WHERE region=%s",(s.region,))
         upstream.item_visual.side_effect=None;upstream.item_visual.return_value=(None,None)
         refresh_item_visuals(s,upstream,subset)
         initialize(s)
         with connect(s) as c:
-            self.assertEqual(localized_catalog(c,s,subset)[13444]["icon_url"],icon)
+            self.assertEqual(localized_catalog(c,s,subset)[13444]["icon_url"],forever_icon_url(13444))
+            self.assertEqual(localized_catalog(c,s,subset)[13444]["icon_fallback_url"],icon)
         client=create_app(s).test_client()
         self.assertIn(icon.encode(),client.get("/items?category=Potions&item=13444").data)
         self.assertIn(b"Testbeschreibung",client.get("/items/13444").data)

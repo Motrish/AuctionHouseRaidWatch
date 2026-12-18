@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6 — Original Forever item filters
+
+- Versioned Forever icon mapping for all 70 tracked items (plus bag icon for reset), verified against the item-ID tooltip responses.
+- Bare icon/name item selectors: selected items in full color, other choices desaturated; all items full color in the unfiltered market view.
+- Real category representative icons, identical item images throughout the UI, optional Blizzard image fallback, no pseudo-symbols.
+- Preserve isolated Wowhead tooltips and filter navigation; browser checks and screenshot proof.
+
 ## 0.1.5 — Standalone Wowhead tooltips
 
 - Display the original Wowhead tooltip and its icon directly on a transparent, independently positioned sandbox frame; no surrounding RaidWatch card, duplicated price or footer.

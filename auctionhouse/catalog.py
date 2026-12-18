@@ -1,6 +1,7 @@
 """Versioned, curated catalog; never ingest all auctionable items."""
 import json
 from pathlib import Path
+from .item_visuals import forever_icon_url
 DATA=Path(__file__).parent/"data"/"items.json"
 
 def load_catalog():
@@ -31,5 +32,5 @@ def present_catalog(catalog,locale,official_names=None):
         source="Blizzard-API" if localized else "Katalogübersetzung (nicht API-verifiziert)" if locale=="de_DE" and fallback else "Englischer Katalogname"
         result[i]={**entry,"name":localized or fallback or entry["name"],"name_en":entry["name"],
                    "category_label":CATEGORY_LABELS.get(entry["category"],entry["category"]),
-                   "name_source":source,"name_locale":locale}
+                   "name_source":source,"name_locale":locale,"icon_url":forever_icon_url(i)}
     return result
