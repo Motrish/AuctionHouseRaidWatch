@@ -7,5 +7,5 @@
 <body><header><nav class="wrap"><a class="brand" href="/"> <span class="mark" aria-hidden="true">⌁</span><span>AuctionHouse<span class="gold">RaidWatch</span><small>WoW Forever · {{ market_label }}</small></span></a>
 <div class="navlinks"><a href="/" {% if request.path=='/' %}aria-current="page"{% endif %}>Dashboard</a><a href="/items" {% if request.path.startswith('/items') %}aria-current="page"{% endif %}>Marktübersicht</a><a href="/news" {% if request.path.startswith('/news') or request.path.startswith('/events') %}aria-current="page"{% endif %}>Blueposts &amp; Prognosen</a><a href="/system" {% if request.path=='/system' %}aria-current="page"{% endif %}>System</a><button class="ghost" id="theme" type="button" aria-label="Farbschema umschalten">◐</button></div></nav></header>
 <main class="wrap">{% block body %}{% endblock %}</main>
-<footer class="wrap">AuctionHouseRaidWatch v{{ version }} · Standalone · <a href="https://github.com/Motrish/AuctionHouseRaidWatch" rel="noopener noreferrer">GitHub</a></footer>
+<footer class="wrap">AuctionHouseRaidWatch v{{ version }} · Standalone · <a href="https://github.com/Motrish/AuctionHouseRaidWatch" rel="noopener noreferrer">GitHub</a> · Rezeptdaten: <a href="https://umbralmarket.com/forever/developers" rel="noopener noreferrer">Data by Umbral Market</a></footer>
 </body></html>

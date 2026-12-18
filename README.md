@@ -1,4 +1,4 @@
-# AuctionHouseRaidWatch · v0.1.7 Preview
+# AuctionHouseRaidWatch · v0.1.8 Preview
 
 Eigenständiges WoW-Forever-Marktdashboard für Raid-Verbrauchsgüter; spätere native Guildwatch-Integration vorbereitet. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
 
@@ -25,9 +25,10 @@ Web-App: Port 8091, standardmäßig ausschließlich Loopback. Falls Nginx Proxy 
 - Abruf standardmäßig 15 Minuten, beide Forever-AH-Routen (regulär + commodities). OAuth Client Credentials, Indexprüfung gegen Fraktion. Andere Märkte sind vorbereitete Konfigurationswerte; bei Wechsel werden historische Daten durch den Markt-Schlüssel getrennt.
 - Preise in ganzzahligen Kupferbeträgen; Buyout/Stack wird auf Kupfer je Stück aufgerundet; Gebote ohne Buyout werden ignoriert. Angebotspreis, kein Verkaufspreis.
 - Mengen-gewichteter Median als Marktpreis; MAD und 50%-Untergrenze kennzeichnen außergewöhnlich günstige Einheiten separat. Ein Kaufziel mit nennenswerter Marktmenge wird nicht anhand des Minimalpreises bewertet.
-- Keine neue Beobachtung bei unverändertem Fingerprint oder rückläufigem bekannten Source-Timestamp; Quellenzeit und Abrufzeit getrennt. Keine neuen Empfehlungen bei alten Beobachtungen. Daten bleiben langfristig in PostgreSQL.
+- Keine neue Beobachtung bei unverändertem Fingerprint (außer bei neuen Katalog-/Rezeptdaten) oder rückläufigem bekannten Source-Timestamp; Quellenzeit und Abrufzeit getrennt. Keine neuen Empfehlungen bei alten Beobachtungen. Daten bleiben langfristig in PostgreSQL.
 - 7-Tage-Referenz und Mindeststichprobe gegen Fehlinterpretation; Rohauktionen werden nicht dauerhaft archiviert.
-- Versionierter Startkatalog (`auctionhouse/data/items.json`), keine Vollmarktarchivierung. Quelle: [Forever Wiki, Raid consumables und Hotfixes vom 11.12.](https://wowfwiki.com/wiki/Raid_consumables). 26 Rezept-Outputs dokumentiert; zusätzliche Materialien/klassische IDs als vorläufig markiert. Nicht vollständig validiert; weitere Kategorien und tatsächliche Vendorpreise folgen. Herstellungskosten sind nur bei vollständig beobachtbaren Zutatenpreisen verfügbar.
+- Versionierter Katalog mit 85 beobachteten Items und 49 Rezeptvarianten für 47 herstellbare Produkte (`auctionhouse/data/recipes.json`; [Data by Umbral Market](https://umbralmarket.com/forever/developers), Forever-Datensatz vom 18.12.2026). Material-IDs und Icons aus Wowhead Forever; Preise ausschließlich aus eigenen Blizzard-AH-Snapshots.
+- Herstellungskosten je Produkteinheit aus den benötigten Mengen der günstigsten verfügbaren direkten Materialangebote, inklusive Rezept-Ausbeute und alternativer Rezepte. Kein rekursives Herstellen, kein Händlerpreis-Ersatz, keine erfundenen Preise. Bei fehlenden Mengen kein Gesamtbetrag; unteilbare Auktionsstapel, Gebühren, Abklingzeiten und Bonus-Procs können den tatsächlichen Kaufwert verändern. Mit dem niedrigsten Fertigprodukt-Angebot vergleichen; bei alten Snapshots keine Kaufempfehlung. Historie bleibt unverändert; erste neue Erfassung berechnet die neuen Rezepte.
 - Community-API-Referenzen: [Hauszuordnung](https://us.forums.blizzard.com/en/blizzard/t/wow-forever-auction-api-what-do-the-5-sets-of-auction-house/60822), [AH-Routen](https://blizzard.pinta.land/forever/auctions/), [NIST MAD](https://www.itl.nist.gov/div898/software/dataplot/refman2/auxillar/mad.htm).
 
 ## Sprache
@@ -38,7 +39,7 @@ Die Oberfläche und KI-Berichte sind deutsch. `WOW_ITEM_LOCALE=de_DE` ist der St
 
 Marktübersicht: Kategorien und Gegenstände als Icon-Buttons mit deutschen Namen, einzeln auswählbar. Suche, Kategorie und Item lassen sich kombinieren; „Alle Gegenstände“ hebt den Itemfilter auf. Die Gegenstandsdetailseite bleibt über den Item-Link erreichbar. Der Preisverlauf im Dashboard verwendet ebenfalls Kategorie- und Item-Buttons statt Dropdowns.
 
-Alle 70 beobachteten Item-IDs sind im versionierten Katalog `auctionhouse/data/forever_icons.json` den originalen Forever-Icon-Dateinamen zugeordnet (Wowhead Tooltip-API, `dataEnv=16`, englischer Name und ID geprüft). Grafiken werden direkt von Wowheads Bild-CDN geladen, ohne Skripte oder Zugangsdaten. Die Kategorie-Icons sind echte repräsentative Gegenstände, die Reset-Optionen verwenden das Icon eines kleinen braunen Beutels. Der Worker lädt weiterhin verifizierte Blizzard-Medien als Alternative und lokalisiert Beschreibungen/Qualität. Fehlgeschlagene Bilder werden ausgeblendet statt durch falsche Symbole ersetzt. Die Icon-Auswahl ist unabhängig vom Wowhead-Tooltip-Schalter; die Thumbnail-Abfragen teilen nur Icon-Dateinamen und IP-Adresse mit dem CDN, ohne Referrer. Keine Datenbankmigration erforderlich.
+Alle 85 beobachteten Item-IDs sind im versionierten Katalog `auctionhouse/data/forever_icons.json` den originalen Forever-Icon-Dateinamen zugeordnet (Wowhead Tooltip-API, `dataEnv=16`, englischer Name und ID geprüft). Grafiken werden direkt von Wowheads Bild-CDN geladen, ohne Skripte oder Zugangsdaten. Die Kategorie-Icons sind echte repräsentative Gegenstände, die Reset-Optionen verwenden das Icon eines kleinen braunen Beutels. Der Worker lädt weiterhin verifizierte Blizzard-Medien als Alternative und lokalisiert Beschreibungen/Qualität. Fehlgeschlagene Bilder werden ausgeblendet statt durch falsche Symbole ersetzt. Die Icon-Auswahl ist unabhängig vom Wowhead-Tooltip-Schalter; die Thumbnail-Abfragen teilen nur Icon-Dateinamen und IP-Adresse mit dem CDN, ohne Referrer. Keine Datenbankmigration erforderlich.
 
 ### Wowhead Forever (primär)
 
@@ -66,7 +67,7 @@ docker compose exec worker python -m auctionhouse.cli ai-test
 
 ## Blueposts / Marktgedächtnis
 
-Offizielle Forever-US-Forum-Kategorie und offizieller rollender Hotfix-Artikel. Nur Posts mit explizitem Staff-Marker. Bounded polling (12 Themen und bis zu 20 letzte Beiträge): kein Anspruch auf eine vollständige Historie. Quelle wird verlinkt; Beitragstext bleibt im Backend. Inhaltsänderungen erzeugen neue Revisionen. Klassifizierte Ereignisse erhalten unveränderte Prognosen; Datenlage und nachträgliche Prognosen werden gekennzeichnet. Ähnliche abgeschlossene Ereignisse, auch Null-Effekte, dienen dem späteren KI-Kontext.
+Offizielle Forever-US-Forum-Kategorie und offizieller rollender Hotfix-Artikel. Nur Posts mit explizitem Staff-Marker. Bounded polling (12 Themen und bis zu 20 letzte Beiträge): kein Anspruch auf eine vollständige Historie. Quelle wird verlinkt; Beitragstext bleibt im Backend. Inhaltsänderungen erzeugen neue Revisionen. Gleiche Themen und wiederholte Textabschnitte werden quellenübergreifend verknüpft; die KI erhält nur neue Abschnitte. Wortlautbasierter Abgleich ignoriert Formatierung, nicht geänderte Zahlen oder andere Formulierungen. Originalquellen, vorherige Prognosen und Checkpoints bleiben erhalten. Klassifizierte Ereignisse erhalten unveränderte Prognosen; Datenlage und nachträgliche Prognosen werden gekennzeichnet. Ähnliche abgeschlossene Ereignisse, auch Null-Effekte, dienen dem späteren KI-Kontext.
 
 Checkpoints: 1h vor Ankündigung und +1h/+6h/+24h. Erst bei verifiziertem Inkrafttreten zusätzlich 1h davor sowie +1h/+6h/+24h/+72h/+7T. Ausschließlich historische Daten bis zur jeweiligen Zeitgrenze. Fehlt ein bestätigter exakter Zeitpunkt, bleibt die Aktivierung offen. Als vertrauenswürdiger Operator kannst du ihn aus einer bestätigten Quelle nachtragen:
 
@@ -78,7 +79,7 @@ KI-Auswertungen sind getrennt von der numerischen Ereignisstudie persistent; bei
 
 ## API / Guildwatch
 
-- `GET /api/v1/items`: aktuellste normalisierte Preise, Markt- und Datenstand
+- `GET /api/v1/items`: aktuellste normalisierte Preise, Herstellungsschätzungen je Rezept, Markt- und Datenstand
 - `GET /api/v1/items/{id}/history?days=7`: Zeitreihe, 1/7/30/90/365 Tage
 - `POST /api/v1/items/{id}/analysis`: gleich-originäre Queue, kein Nutzerprompt
 - `GET /healthz`: DB/Schema-Prüfung

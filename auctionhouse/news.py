@@ -102,3 +102,82 @@ def hotfix_post():
     return [dict(source_key="blizzard:24315281",revision=digest(body),topic="blizzard:24315281",
                 title="WoW: Forever — offizielle Hotfixes",url=HOTFIX,
                 published_at=datetime.now(timezone.utc),body=body)]
+
+
+def normalized_line(line):
+    """Formatting differences only; numbers, wording and negation remain significant."""
+    import re
+    import unicodedata
+    value=unicodedata.normalize("NFKC",line).casefold().strip()
+    value=re.sub(r"^[•●▪*–—-]+\s*","",value)
+    return " ".join(value.split()).rstrip(".;:")
+
+
+def substantial(line):
+    return len(line)>=30 and len(line.split())>=5
+
+
+def news_delta(post, earlier):
+    """Keep verbatim novel lines, and link revisions, thread replies and repeated content.
+
+    Across unrelated sources match only substantial statements (or identical full articles).
+    Never discard a statement based on semantic similarity alone.
+    """
+    lines=[line for line in post["body"].splitlines() if normalized_line(line)]
+    keys=[normalized_line(line) for line in lines]
+    repeated=set()
+    relations=[]
+    for previous in earlier:
+        prior={normalized_line(line) for line in previous["body"].splitlines() if normalized_line(line)}
+        revision=post["source_key"]==previous["source_key"]
+        topic=post["topic"]==previous["topic"]
+        same_body=bool(keys and keys==[normalized_line(line) for line in previous["body"].splitlines() if normalized_line(line)])
+        shared={key for key in keys if key in prior and (revision or same_body or substantial(key))}
+        repeated.update(shared)
+        if revision or topic or shared:
+            relations.append({"source_key":previous["source_key"],"revision":previous["revision"],
+                              "kind":"revision" if revision else "repeat" if shared else "topic",
+                              "shared_lines":len(shared)})
+    novel="\n".join(line for line,key in zip(lines,keys) if key not in repeated)
+    return novel,relations
+
+
+def reconcile_news(c):
+    """Persist plans independently of AI availability; existing source/history stays immutable."""
+    from psycopg.types.json import Jsonb
+    c.execute("SELECT pg_advisory_xact_lock(hashtext('raidwatch:news-deltas'))")
+    posts=c.execute("SELECT n.*,d.source_key AS planned FROM news n LEFT JOIN news_deltas d USING(source_key,revision) ORDER BY n.observed_at,n.published_at,n.source_key,n.revision").fetchall()
+    earlier=[]
+    for post in posts:
+        if post["planned"] is None:
+            novel,relations=news_delta(post,earlier)
+            c.execute("INSERT INTO news_deltas(source_key,revision,novel_body,relations) VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+                      (post["source_key"],post["revision"],novel,Jsonb(relations)))
+        earlier.append(post)
+
+
+def related_news(c,post_keys,all_revisions=False):
+    """Both directions; collapse multiple revisions of related sources in the UI."""
+    if not post_keys:
+        return {}
+    rows=c.execute("SELECT n.source_key,n.revision,n.title,n.url,n.topic,n.published_at,d.relations FROM news n JOIN news_deltas d USING(source_key,revision) ORDER BY n.observed_at DESC").fetchall()
+    lookup={(r["source_key"],r["revision"]):r for r in rows}
+    keys=set(post_keys)
+    by_source={key[0]:key for key in keys}
+    links={key:{} for key in keys}
+    for row in rows:
+        key=(row["source_key"],row["revision"])
+        for relation in row["relations"]:
+            other=(relation["source_key"],relation["revision"])
+            if other not in lookup:
+                continue
+            for source,target in ((key,other),(other,key)):
+                if all_revisions:
+                    source=by_source.get(source[0],source)
+                if source not in keys or source[0]==target[0]:
+                    continue
+                candidate={**lookup[target],"kind":relation["kind"],"shared_lines":relation["shared_lines"]}
+                existing=links[source].get(target[0])
+                if existing is None or candidate["shared_lines"]>existing["shared_lines"]:
+                    links[source][target[0]]=candidate
+    return {key:list(values.values()) for key,values in links.items()}

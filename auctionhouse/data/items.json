@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-18.2",
+  "version": "2026-12-18.3",
   "items": [
     {
       "id": 8846,
@@ -143,25 +143,6 @@
       "category": "Flasks",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8846,
-          "quantity": 20
-        },
-        {
-          "id": 13423,
-          "quantity": 6
-        },
-        {
-          "id": 13468,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Fläschchen der Titanen"
     },
     {
@@ -170,25 +151,6 @@
       "category": "Flasks",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 20
-        },
-        {
-          "id": 13467,
-          "quantity": 6
-        },
-        {
-          "id": 13468,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Fläschchen mit destillierter Weisheit"
     },
     {
@@ -197,25 +159,6 @@
       "category": "Flasks",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 20
-        },
-        {
-          "id": 13465,
-          "quantity": 6
-        },
-        {
-          "id": 13468,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Fläschchen der obersten Macht"
     },
     {
@@ -224,25 +167,6 @@
       "category": "Flasks",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13467,
-          "quantity": 20
-        },
-        {
-          "id": 13465,
-          "quantity": 6
-        },
-        {
-          "id": 13468,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Fläschchen mit chromatischem Widerstand"
     },
     {
@@ -251,21 +175,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8839,
-          "quantity": 2
-        },
-        {
-          "id": 8836,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Großes Magierblutelixier"
     },
     {
@@ -274,21 +183,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13464,
-          "quantity": 2
-        },
-        {
-          "id": 8838,
-          "quantity": 2
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der Phalanx"
     },
     {
@@ -297,21 +191,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8846,
-          "quantity": 2
-        },
-        {
-          "id": 8845,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der Wildheit"
     },
     {
@@ -320,21 +199,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 3
-        },
-        {
-          "id": 8846,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der Verschlagenheit"
     },
     {
@@ -343,21 +207,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8846,
-          "quantity": 2
-        },
-        {
-          "id": 8839,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier des Grizzlys"
     },
     {
@@ -366,21 +215,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 2
-        },
-        {
-          "id": 8846,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier des Wals"
     },
     {
@@ -389,21 +223,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 3
-        },
-        {
-          "id": 13464,
-          "quantity": 2
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der Weisen"
     },
     {
@@ -412,21 +231,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 3
-        },
-        {
-          "id": 13465,
-          "quantity": 2
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der Eule"
     },
     {
@@ -435,17 +239,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8845,
-          "quantity": 2
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der Schattenmacht"
     },
     {
@@ -454,21 +247,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 2
-        },
-        {
-          "id": 13465,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Großes Arkanelixier"
     },
     {
@@ -477,21 +255,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13464,
-          "quantity": 3
-        },
-        {
-          "id": 8838,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der Naturmacht"
     },
     {
@@ -500,21 +263,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13464,
-          "quantity": 3
-        },
-        {
-          "id": 13463,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der unheilvollen Regeneration"
     },
     {
@@ -523,21 +271,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8836,
-          "quantity": 2
-        },
-        {
-          "id": 8831,
-          "quantity": 2
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der erhöhten Willenskraft"
     },
     {
@@ -546,21 +279,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8836,
-          "quantity": 2
-        },
-        {
-          "id": 8831,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Großes Klerikerelixier"
     },
     {
@@ -569,17 +287,6 @@
       "category": "Elixirs",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8838,
-          "quantity": 3
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Elixier der erhöhten Seelenstärke"
     },
     {
@@ -588,21 +295,6 @@
       "category": "Potions",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 3819,
-          "quantity": 4
-        },
-        {
-          "id": 8846,
-          "quantity": 1
-        },
-        {
-          "id": 3372,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Destilliertes Feuerwasser"
     },
     {
@@ -611,21 +303,6 @@
       "category": "Potions",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 2
-        },
-        {
-          "id": 13467,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Erheblicher Manatrank"
     },
     {
@@ -634,21 +311,6 @@
       "category": "Potions",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8838,
-          "quantity": 1
-        },
-        {
-          "id": 8839,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Überragender Manatrank"
     },
     {
@@ -657,17 +319,6 @@
       "category": "Potions",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 8846,
-          "quantity": 2
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Mächtiger Wuttrank"
     },
     {
@@ -676,21 +327,6 @@
       "category": "Potions",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 2
-        },
-        {
-          "id": 8838,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Erheblicher Heilkundetrank"
     },
     {
@@ -699,21 +335,6 @@
       "category": "Potions",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13466,
-          "quantity": 2
-        },
-        {
-          "id": 8839,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Erheblicher Rasereitrank"
     },
     {
@@ -722,21 +343,6 @@
       "category": "Potions",
       "source": "https://wowfwiki.com/wiki/Raid_consumables",
       "verification": "Forever community recipe record, 2026-12-11 hotfix; live validation pending",
-      "ingredients": [
-        {
-          "id": 13463,
-          "quantity": 2
-        },
-        {
-          "id": 13465,
-          "quantity": 1
-        },
-        {
-          "id": 8925,
-          "quantity": 1
-        }
-      ],
-      "yield": 1,
       "name_de": "Erheblicher Zaubermachttrank"
     },
     {
@@ -954,6 +560,126 @@
       "source": "https://www.wowhead.com/forever/item=7070",
       "verification": "provisional classic ID; verify against live Forever data",
       "name_de": "Elementarwasser"
+    },
+    {
+      "id": 159,
+      "name": "Refreshing Spring Water",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=159",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Erfrischendes Quellwasser"
+    },
+    {
+      "id": 3369,
+      "name": "Grave Moss",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=3369",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Grabmoos"
+    },
+    {
+      "id": 3713,
+      "name": "Soothing Spices",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=3713",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Feine Gewürze"
+    },
+    {
+      "id": 3818,
+      "name": "Fadeleaf",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=3818",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Blassblatt"
+    },
+    {
+      "id": 3824,
+      "name": "Shadow Oil",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=3824",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Schattenöl"
+    },
+    {
+      "id": 4625,
+      "name": "Firebloom",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=4625",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Feuerblüte"
+    },
+    {
+      "id": 7076,
+      "name": "Essence of Earth",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=7076",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Essenz der Erde"
+    },
+    {
+      "id": 7077,
+      "name": "Heart of Fire",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=7077",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Herz des Feuers"
+    },
+    {
+      "id": 11176,
+      "name": "Dream Dust",
+      "category": "Enchanting",
+      "source": "https://www.wowhead.com/forever/item=11176",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Traumstaub"
+    },
+    {
+      "id": 12365,
+      "name": "Dense Stone",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=12365",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Verdichteter Stein"
+    },
+    {
+      "id": 12803,
+      "name": "Living Essence",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=12803",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Essenz des Lebens"
+    },
+    {
+      "id": 13755,
+      "name": "Raw Winter Squid",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=13755",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Roher Winterkalmar"
+    },
+    {
+      "id": 13759,
+      "name": "Raw Nightfin Snapper",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=13759",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Roher Nachtflossenschnapper"
+    },
+    {
+      "id": 18255,
+      "name": "Runn Tum Tuber",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=18255",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Runn Tum Knolle"
+    },
+    {
+      "id": 18256,
+      "name": "Imbued Vial",
+      "category": "Materials",
+      "source": "https://www.wowhead.com/forever/item=18256",
+      "verification": "Forever tooltip dataEnv=16; direct recipe reagent",
+      "name_de": "Magieerfüllte Phiole"
     }
   ]
 }

@@ -2,7 +2,7 @@
 from datetime import timedelta
 from psycopg.types.json import Jsonb
 from .db import connect,now,event_memory
-from .news import timestamp
+from .news import timestamp,reconcile_news
 from .ai import ask,clean_text
 from .statistics import change
 
@@ -43,19 +43,26 @@ def process_news(s,catalog):
     if not s.ai_enabled:
         return
     with connect(s) as c:
-        posts=c.execute("""SELECT n.* FROM news n WHERE NOT EXISTS(SELECT 1 FROM news_reviews r
+        reconcile_news(c)
+        posts=c.execute("""SELECT n.*,d.novel_body,d.relations FROM news n JOIN news_deltas d USING(source_key,revision) WHERE NOT EXISTS(SELECT 1 FROM news_reviews r
             WHERE r.market=%s AND r.source_key=n.source_key AND r.revision=n.revision)
-            ORDER BY n.observed_at DESC LIMIT 3""",(s.market,)).fetchall()
+            ORDER BY n.observed_at,n.published_at,n.source_key,n.revision LIMIT 3""",(s.market,)).fetchall()
     for post in posts:
         stripped={k:post[k] for k in ("title","body","url","published_at")}
-        task=("Classify article against the catalog. Return {relevant:boolean,event_type:'raid'|'drop_rate'|'recipe'|"
+        stripped["body"]=post["novel_body"]
+        if not stripped["body"].strip():
+            with connect(s) as c:
+                c.execute("INSERT INTO news_reviews(market,source_key,revision,payload) VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+                          (s.market,post["source_key"],post["revision"],Jsonb({"relevant":False,"duplicate":True,"relations":post["relations"]})))
+            continue
+        task=("Classify only the new statements against the catalog; previously published lines were removed.  Return {relevant:boolean,event_type:'raid'|'drop_rate'|'recipe'|"
               "'class_balance'|'consumable'|'content'|'other',items:[integer],evidence:string,effective_at:string|null,"
               "effective_confirmed:boolean}. Evidence must be exact substring of article. "
               "effective_at must be explicit ISO UTC date AND time; null for date-only, speculative or unknown. "
               "effective_confirmed true only when the text explicitly confirms the exact change has gone live at that time. "
               "Ignore unconfirmed player comments. Do not invent dates.")
         raw=ask(s,task,{"article":stripped,"catalog":[{"id":i,"name":v["name"],"name_de":v.get("name_de")} for i,v in catalog.items()]})
-        spec=classify(raw,post["body"],catalog)
+        spec=classify(raw,stripped["body"],catalog)
         if spec is None:
             with connect(s) as c:
                 c.execute("INSERT INTO news_reviews(market,source_key,revision,payload) VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING",

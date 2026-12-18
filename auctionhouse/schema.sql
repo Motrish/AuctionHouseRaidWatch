@@ -65,3 +65,17 @@ CREATE TABLE IF NOT EXISTS item_visual_metadata (
  icon_url text, tooltip jsonb, last_attempt timestamptz NOT NULL,
  PRIMARY KEY(region,locale,item_id)
 );
+
+-- Quotes belong to a single market observation and a pinned recipe definition.
+CREATE TABLE IF NOT EXISTS recipe_quotes (
+ snapshot_id bigint NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+ item_id integer NOT NULL, recipe_signature text NOT NULL, variants jsonb NOT NULL,
+ PRIMARY KEY(snapshot_id,item_id)
+);
+
+-- Original posts and revisions remain intact; only novel statements enter a new AI analysis.
+CREATE TABLE IF NOT EXISTS news_deltas (
+ source_key text NOT NULL, revision text NOT NULL, novel_body text NOT NULL,
+ relations jsonb NOT NULL, PRIMARY KEY(source_key,revision),
+ FOREIGN KEY(source_key,revision) REFERENCES news(source_key,revision)
+);

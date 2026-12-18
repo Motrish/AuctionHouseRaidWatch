@@ -29,3 +29,10 @@
 .market-filters .filter-group{margin-top:12px}
 .market-filters .filter-group h2{font-size:13px;margin-bottom:6px}
 @media(max-width:600px){.compact-filters .wow-icon{width:30px;height:30px;flex-basis:30px}}
+
+.chart-quotes{display:flex;flex-wrap:wrap;gap:12px 24px;padding:12px 0;border-bottom:1px solid var(--line);margin-bottom:8px}
+.chart-quotes>div{min-width:105px;flex:1}
+.chart-quotes strong{display:block;color:var(--gold);font-size:1.04rem;overflow-wrap:anywhere}
+.chart-quotes small,.craft-quote{display:block}
+.recipe-variant{margin:12px 0;padding-top:12px;border-top:1px solid var(--line)}
+.recipe-variant h3{margin:0}
