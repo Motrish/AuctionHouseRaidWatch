@@ -19,8 +19,9 @@ function start(){
       const rendered=target.querySelector('.wowhead-tooltip[data-env="classicplus"][data-visible="yes"]');
       if(rendered&&typeof entity?.data?.tooltip==="string"&&entity.data.tooltip.trim()&&typeof entity.data.name==="string"&&!entity.data.error){
         const report=()=>{const height=Math.ceil(content.getBoundingClientRect().height);if(height>0)notify({state:"ready",height,locale});};
-        // Wait for CSS layout and then keep dimensions up to date if the widget loads images.
-        requestAnimationFrame(()=>requestAnimationFrame(report));
+        // Hidden cross-origin frames can have animation frames throttled. Report synchronous layout first.
+        report();
+        setTimeout(report,100);
         new ResizeObserver(report).observe(content);
         return;
       }
