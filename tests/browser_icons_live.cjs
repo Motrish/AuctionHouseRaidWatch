@@ -24,6 +24,25 @@ const fs=require('node:fs');
    await page.getByRole('link',{name:'Alle Gegenstände',exact:true}).click();
    await page.locator('.market-filters img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
    await page.locator('.market-filters').screenshot({path:'icon-visuals/food-all.jpg',type:'jpeg',quality:78});
-   console.log('Verified actual Forever category and food icons decode with selected and unselected states.');
+   await page.goto(base+'/items');
+   const compact=page.locator('.market-filters');
+   // Decode only the images in scope of the visible scroll region; lazy images below it need not load yet.
+   const visibleIcons=compact.locator('img');
+   await visibleIcons.evaluateAll(imgs=>Promise.all(imgs.filter(img=>{
+     const list=img.closest('.item-tiles'),r=img.getBoundingClientRect();
+     return !list||r.top<list.getBoundingClientRect().bottom;
+   }).map(img=>img.decode())));
+   const allShot=await compact.screenshot({path:'icon-visuals/market-all-compact.jpg',type:'jpeg',quality:78});
+   const allEncoded=allShot.toString('base64');
+   for(let i=0;i<allEncoded.length;i+=1000)console.log('COMPACT_VISUAL '+allEncoded.slice(i,i+1000));
+   await page.goto(base+'/');
+   const dashboard=page.locator('.chart-filters');
+   await dashboard.locator('img').evaluateAll(imgs=>Promise.all(imgs.filter(img=>{
+     if(img.closest('[hidden]'))return false;
+     const list=img.closest('.item-tiles');
+     return !list||img.getBoundingClientRect().top<list.getBoundingClientRect().bottom;
+   }).map(img=>img.decode())));
+   await dashboard.screenshot({path:'icon-visuals/dashboard-filters-compact.jpg',type:'jpeg',quality:78});
+   console.log('Verified actual Forever category and food icons decode with selected and unselected states; captured compact market and dashboard filters.');
  }finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exit(1)});

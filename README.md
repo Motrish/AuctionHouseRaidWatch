@@ -1,4 +1,4 @@
-# AuctionHouseRaidWatch · v0.1.6 Preview
+# AuctionHouseRaidWatch · v0.1.7 Preview
 
 Eigenständiges WoW-Forever-Marktdashboard für Raid-Verbrauchsgüter; spätere native Guildwatch-Integration vorbereitet. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
 
