@@ -43,6 +43,10 @@ const fs=require('node:fs');
      return !list||img.getBoundingClientRect().top<list.getBoundingClientRect().bottom;
    }).map(img=>img.decode())));
    await dashboard.screenshot({path:'icon-visuals/dashboard-filters-compact.jpg',type:'jpeg',quality:78});
+   await page.locator('[data-chart-detail]:visible img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
+   const summary=await page.locator('.chart-summary').screenshot({path:'icon-visuals/dashboard-summary-real-icons.jpg',type:'jpeg',quality:82});
+   const summaryEncoded=summary.toString('base64');
+   for(let i=0;i<summaryEncoded.length;i+=1000)console.log('SUMMARY_VISUAL '+summaryEncoded.slice(i,i+1000));
    console.log('Verified actual Forever category and food icons decode with selected and unselected states; captured compact market and dashboard filters.');
  }finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exit(1)});

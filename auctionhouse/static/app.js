@@ -32,8 +32,21 @@ if(canvas){
   const picker=document.querySelector("[data-chart-picker]");
   if(picker){
     const categories=[...picker.querySelectorAll("[data-chart-category]")], choices=[...picker.querySelectorAll("[data-chart-item]")];
-    const selectedLabel=document.querySelector("[data-chart-selected]");
-    function choose(b,refresh=true){if(!b)return;item=Number(b.dataset.chartItem);choices.forEach(x=>{x.setAttribute("aria-pressed",String(x===b));x.dataset.itemActive=String(x===b);});if(selectedLabel)selectedLabel.textContent=b.querySelector("span:last-child")?.textContent||"";for(const key of ["market","minimum","craft","verdict"]){const el=document.querySelector("[data-chart-"+key+"]");if(el)el.textContent=b.dataset[key]|| (key==="verdict"?"":"—");}if(refresh)load();}
+    const details=[...document.querySelectorAll("[data-chart-detail]")];
+    const craftNote=document.querySelector("[data-chart-craft-note]");
+    function choose(b,refresh=true){
+      if(!b)return;
+      item=Number(b.dataset.chartItem);
+      choices.forEach(x=>{x.setAttribute("aria-pressed",String(x===b));x.dataset.itemActive=String(x===b);});
+      details.forEach(x=>{x.hidden=Number(x.dataset.chartDetail)!==item;});
+      const selectedDetail=details.find(x=>!x.hidden);
+      if(craftNote)craftNote.hidden=!selectedDetail?.querySelector("[data-chart-recipe]");
+      for(const key of ["market","minimum","craft","verdict"]){
+        const el=document.querySelector("[data-chart-"+key+"]");
+        if(el)el.textContent=b.dataset[key]||(key==="verdict"?"":"—");
+      }
+      if(refresh)load();
+    }
     categories.forEach(b=>b.addEventListener("click",()=>{const category=b.dataset.chartCategory;categories.forEach(x=>x.setAttribute("aria-pressed",String(x===b)));choices.forEach(x=>x.hidden=Boolean(category)&&x.dataset.category!==category);const visible=choices.filter(x=>!x.hidden);if(!visible.some(x=>Number(x.dataset.chartItem)===item))choose(visible[0]);}));
     choices.forEach(b=>b.addEventListener("click",()=>choose(b)));
     choose(choices.find(b=>Number(b.dataset.chartItem)===item)||choices.find(b=>!b.hidden),false);

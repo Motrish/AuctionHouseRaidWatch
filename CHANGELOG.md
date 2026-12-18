@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.9 — Compact two-column price history
+
+- Show the selected item with original icon, linked recipe ingredients and quantities to the left of the three vertically stacked current quotes.
+- Switch the item, recipe variants and all quotes together; stack the layout on narrow cards.
+
 ## 0.1.8 — Recipe quotes and related blueposts
 
 - 85 tracked items, 49 pinned Forever recipe variants for 47 products, quantity-aware direct AH material quotes and alternative recipes.

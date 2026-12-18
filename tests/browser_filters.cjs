@@ -1,5 +1,6 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   try {
@@ -65,6 +66,25 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('[data-chart-craft]').innerText(),await initial.getAttribute('data-craft'));
     assert.equal(await page.locator('[data-chart-craft]').innerText(),'0g 75s 00c');
     assert.match(await page.locator('[data-chart-verdict]').innerText(),/4g 25s 00c günstiger/);
+    const detail=page.locator('[data-chart-detail]:visible');
+    const materialList=()=>detail.locator('[data-material-id]').evaluateAll(els=>els.map(el=>[Number(el.dataset.materialId),Number(el.dataset.materialQuantity)]));
+    assert.equal(await detail.count(),1);
+    assert.equal(await detail.getAttribute('data-chart-detail'),'13444');
+    assert.equal(await detail.locator('.chart-selected-item a').getAttribute('href'),'/items/13444');
+    assert.deepEqual(await materialList(),[[13463,3],[13467,2],[8925,1]]);
+    assert.equal(await detail.locator('.chart-ingredients img').count(),3);
+    assert.equal(await detail.locator('[data-material-id="13463"] a').getAttribute('data-wowhead-url'),'/tooltip/wowhead/13463');
+    assert.equal(await page.locator('[data-chart-craft-note]').isVisible(),true);
+    const dimensions=()=>page.locator('.chart-summary').evaluate(el=>{
+      const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom};};
+      return {item:rect(el.querySelector('.chart-item-details')),prices:rect(el.querySelector('.chart-quotes')),values:[...el.querySelectorAll('.chart-quotes>div')].map(rect)};
+    });
+    let bounds=await dimensions();
+    assert(bounds.prices.x>=bounds.item.right && Math.abs(bounds.prices.y-bounds.item.y)<2,'desktop summary has two columns');
+    assert(bounds.values[0].x===bounds.values[1].x && bounds.values[1].x===bounds.values[2].x && bounds.values[0].bottom<=bounds.values[1].y && bounds.values[1].bottom<=bounds.values[2].y,'all three prices are stacked');
+    fs.mkdirSync('icon-visuals',{recursive:true});
+    await page.locator('.chart-summary').screenshot({path:'icon-visuals/chart-summary-recipe.png'});
+
     await page.locator('[data-chart-category="Flasks"]').click();
     const flaskButtons=page.locator('[data-chart-item]:visible');assert(await flaskButtons.count()>0);
     assert.equal(await page.locator('[data-chart-item]:visible:not([data-category="Flasks"])').count(),0);
@@ -77,11 +97,34 @@ const assert = require('node:assert/strict');
       assert.equal(await page.locator('[data-chart-'+key+']').innerText(),await page.locator('[data-chart-item="13511"]').getAttribute('data-'+key));
     }
     assert.equal(await page.locator('[data-chart-market]').innerText(),'25g 00s 00c');
+    assert.equal(await detail.getAttribute('data-chart-detail'),'13511');
+    assert.deepEqual(await materialList(),[[13463,30],[13467,10],[13468,1],[8925,1]]);
+    await page.locator('[data-chart-category="Enchanting"]').click();
+    await page.locator('[data-chart-item="14344"]').click();
+    assert.equal(await detail.getAttribute('data-chart-detail'),'14344');
+    assert.equal(await detail.locator('.chart-selected-item a').getAttribute('href'),'/items/14344');
+    assert.deepEqual(await materialList(),[]);
+    assert.equal(await page.locator('[data-chart-craft]').innerText(),'—');
+    assert.equal(await page.locator('[data-chart-craft-note]').isVisible(),false);
+    await page.mouse.move(0,0);
+    await page.keyboard.press('Escape');
+    await page.locator('.chart-summary').screenshot({path:'icon-visuals/chart-summary-no-recipe.png'});
+    await page.locator('[data-chart-category="Materials"]').click();
+    await page.locator('[data-chart-item="7080"]').click();
+    assert.equal(await detail.locator('[data-chart-recipe]').count(),2);
+    assert.deepEqual(await materialList(),[[7076,1],[12808,1]]);
+    await page.locator('[data-chart-item="13423"]').click();
+    assert.match(await detail.locator('.chart-recipe-label').innerText(),/ergibt 2 Stück/);
+
     await page.setViewportSize({width:390,height:844});await page.goto(base+'/items?category=Potions');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     const mobileMarketSizes=await filterSizes();
     await page.goto(base+'/');
     assert.deepEqual(await filterSizes(),mobileMarketSizes,'mobile market and dashboard filter sizing matches');
+    bounds=await dimensions();
+    assert(bounds.prices.y>=bounds.item.bottom && Math.abs(bounds.prices.x-bounds.item.x)<2,'mobile summary stacks the item and prices');
+    await page.locator('.chart-summary').screenshot({path:'icon-visuals/chart-summary-mobile.png'});
+
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.deepEqual(errors,[]);
     console.log('Icon filters, tooltip, chart selection and mobile bounds validated.');
