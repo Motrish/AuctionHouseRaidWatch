@@ -6,6 +6,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from .statistics import aggregate,fingerprint,signal,change
 from .catalog import present_catalog
+from .crafting import quotes,comparison,recipe_signature
 from .item_visuals import safe_icon_url
 
 UTC=timezone.utc
@@ -22,6 +23,8 @@ def initialize(s):
     with connect(s) as c:
         c.execute("SELECT pg_advisory_xact_lock(31874012)")
         c.execute((Path(__file__).parent/"schema.sql").read_text())
+        from .news import reconcile_news
+        reconcile_news(c)
 
 def latest(c,market):
     return c.execute("SELECT * FROM snapshots WHERE market=%s ORDER BY observed_at DESC,id DESC LIMIT 1",(market,)).fetchone()
@@ -32,9 +35,13 @@ def save_snapshot(s,offers,catalog,source_at,observed_at=None):
     with connect(s) as c:
         c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",("capture:"+s.market,))
         previous=latest(c,s.market)
-        if previous and (previous["fingerprint"]==digest or
-                         (previous["source_at"] is not None and source_at is not None and source_at<previous["source_at"])):
+        if previous and previous["source_at"] is not None and source_at is not None and source_at<previous["source_at"]:
             return None
+        if previous and previous["fingerprint"]==digest:
+            saved={r["item_id"] for r in c.execute("SELECT item_id FROM prices WHERE snapshot_id=%s",(previous["id"],))}
+            signatures={r["item_id"]:r["recipe_signature"] for r in c.execute("SELECT item_id,recipe_signature FROM recipe_quotes WHERE snapshot_id=%s",(previous["id"],))}
+            if set(catalog)<=saved and all(signatures.get(i)==recipe_signature(entry) for i,entry in catalog.items() if entry.get("recipes")):
+                return None
         if source_at and source_at>observed_at+timedelta(minutes=5):
             raise ValueError("Invalid future source timestamp")
         sid=c.execute("INSERT INTO snapshots(market,observed_at,source_at,fingerprint) VALUES(%s,%s,%s,%s) RETURNING id",
@@ -44,6 +51,8 @@ def save_snapshot(s,offers,catalog,source_at,observed_at=None):
             cur.executemany("""INSERT INTO prices(snapshot_id,item_id,units,listings,minimum,market,maximum,mad,p10,p90,cheap_units,depth20)
                 VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 [(sid,i,*(r[k] for k in ("units","listings","minimum","market","maximum","mad","p10","p90","cheap_units","depth20"))) for i,r in rows.items()])
+            cur.executemany("INSERT INTO recipe_quotes(snapshot_id,item_id,recipe_signature,variants) VALUES(%s,%s,%s,%s)",
+                            [(sid,i,recipe_signature(catalog[i]),Jsonb(variants)) for i,variants in quotes(offers,catalog).items()])
         return sid
 
 def localized_catalog(c,s,catalog):
@@ -68,7 +77,7 @@ def overview(c,s,catalog):
     catalog=localized_catalog(c,s,catalog)
     shot=latest(c,s.market)
     if not shot:
-        return None,[{**v,"item_id":i,"market":None,"minimum":None,"units":0,"samples":0,"signal":"insufficient","delta":None} for i,v in catalog.items()]
+        return None,[{**v,"item_id":i,"market":None,"minimum":None,"units":0,"samples":0,"signal":"insufficient","delta":None,**comparison(v)} for i,v in catalog.items()]
     rows=c.execute("""SELECT p.*, hist.reference, hist.samples FROM prices p
         LEFT JOIN LATERAL (
           SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY q.market) AS reference, count(q.market) AS samples
@@ -76,12 +85,16 @@ def overview(c,s,catalog):
           WHERE q.item_id=p.item_id AND q.market IS NOT NULL AND h.market=%s
             AND h.observed_at >= %s - interval '7 days' AND h.id<>%s AND h.observed_at<=%s
         ) hist ON true WHERE p.snapshot_id=%s""",(s.market,shot["observed_at"],shot["id"],shot["observed_at"],shot["id"])).fetchall()
+    stored_quotes={r["item_id"]:r for r in c.execute("SELECT item_id,recipe_signature,variants FROM recipe_quotes WHERE snapshot_id=%s",(shot["id"],))}
     result=[]
     saved={r["item_id"]:r for r in rows}
     for i,entry in catalog.items():
         row={**entry,**saved.get(i,{"item_id":i,"market":None,"minimum":None,"units":0,"samples":0})}
         row["signal"]=signal(row)
         row["delta"]=change(row["market"],row.get("reference"))
+        quote=stored_quotes.get(i)
+        variants=quote["variants"] if quote and quote["recipe_signature"]==recipe_signature(entry) else None
+        row.update(comparison(entry,variants,row.get("minimum")))
         result.append(row)
     return shot,result
 

@@ -7,6 +7,7 @@ from .config import load
 from .item_visuals import MEDIA_HOSTS,WOWHEAD_ICON_HOST,forever_icon_url,representative_rows
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
+from .news import related_news
 from .presentation import TASK_NAMES,EVENT_TYPES,STAGES,DIRECTIONS,PROVIDERS,FACTIONS,display_task
 
 def create_app(settings=None):
@@ -41,6 +42,22 @@ def create_app(settings=None):
             return "—"
         return f"{value//10000:,}g {(value//100)%100:02d}s {value%100:02d}c".replace(",",".")
 
+    def craft_text(row,fresh):
+        status=row.get("craft_status","pending" if row.get("recipes") else "none")
+        if status=="none": return "—"
+        if status=="pending": return "Warte auf neuen AH-Snapshot"
+        if status=="missing": return "Materialpreis oder Menge fehlt"
+        return money(row.get("craft_cost"))+(" (veraltet)" if not fresh else "")
+
+    def craft_verdict(row,fresh):
+        saving=row.get("craft_saving")
+        if not fresh or saving is None: return ""
+        if saving>0: return "Selbst herstellen: "+money(saving)+" günstiger"
+        if saving<0: return "Fertig kaufen: "+money(-saving)+" günstiger"
+        return "Gleich teuer"
+
+    app.jinja_env.globals.update(craft_text=craft_text,craft_verdict=craft_verdict,
+        relation_labels={"topic":"Gleiches Forumthema","repeat":"Wiederholte Inhalte","revision":"Weitere Fassung"})
     app.jinja_env.filters["money"]=money
     app.jinja_env.filters["utc"]=lambda value: value.strftime("%d.%m.%Y %H:%M UTC") if value is not None else "—"
     app.jinja_env.globals["weekdays"]=["","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"]
@@ -105,15 +122,16 @@ def create_app(settings=None):
             row=lookup[item_id]
             analysis=latest_analysis(c,s,"item",str(item_id))
             timing=timing_profile(c,s,item_id)
-            recipe=[(lookup[i["id"]],i["quantity"]) for i in catalog[item_id].get("ingredients",[])]
-            complete=bool(recipe) and all(ingredient["market"] is not None for ingredient,_ in recipe)
-            cost=sum(ingredient["market"]*qty for ingredient,qty in recipe)//catalog[item_id].get("yield",1) if complete else None
+            recipe_quotes={q["spell_id"]:q for q in row.get("craft_quotes",[])}
+            recipes=[{"definition":recipe,"quote":recipe_quotes.get(recipe["spell_id"]),
+                      "materials":[(lookup[i["id"]],i["quantity"]) for i in recipe["ingredients"]]}
+                     for recipe in row.get("recipes",[])]
             linked=c.execute("""SELECT id,event_type,prediction,announced_at FROM events WHERE market=%s
                AND prediction->'items' @> %s::jsonb ORDER BY created_at DESC LIMIT 30""",
                (s.market,'[{"item_id":'+str(item_id)+'}]')).fetchall()
         current=bool(analysis and shot and analysis["snapshot_id"]==shot["id"] and analysis["provider"]==s.provider and analysis["model"]==s.model)
         return render_template("item.html",row=row,shot=shot,analysis=analysis,analysis_current=current,
-                               recipe=recipe,cost=cost,linked=linked,timing=timing,fresh=is_fresh(shot))
+                               recipes=recipes,linked=linked,timing=timing,fresh=is_fresh(shot))
 
     @app.get("/api/v1/items")
     def api_items():
@@ -153,9 +171,13 @@ def create_app(settings=None):
     @app.get("/news")
     def news():
         with connect(s) as c:
-            posts=c.execute("""SELECT DISTINCT ON(source_key) source_key,title,url,published_at,observed_at
-              FROM news ORDER BY source_key,observed_at DESC LIMIT 200""").fetchall()
-            posts=sorted(posts,key=lambda p:p["published_at"],reverse=True)
+            posts=c.execute("""SELECT * FROM (
+                SELECT DISTINCT ON(source_key) source_key,revision,topic,title,url,published_at,observed_at
+                FROM news ORDER BY source_key,observed_at DESC,revision DESC
+                ) latest ORDER BY published_at DESC LIMIT 200""").fetchall()
+            links=related_news(c,[(p["source_key"],p["revision"]) for p in posts],all_revisions=True)
+            for post in posts:
+                post["related"]=links.get((post["source_key"],post["revision"]),[])
             events=c.execute("""SELECT e.*,n.title,n.url FROM events e JOIN news n USING(source_key,revision)
                 WHERE e.market=%s ORDER BY e.created_at DESC LIMIT 100""",(s.market,)).fetchall()
         return render_template("news.html",posts=posts,events=events)
@@ -168,8 +190,10 @@ def create_app(settings=None):
             if not event:
                 abort(404)
             checks=c.execute("SELECT * FROM event_checks WHERE event_id=%s ORDER BY due_at",(event_id,)).fetchall()
-            display_catalog=localized_catalog(c,s,catalog)
-        return render_template("event.html",event=event,checks=checks,catalog=display_catalog)
+            shot,rows=overview(c,s,catalog)
+            display_catalog={r["item_id"]:r for r in rows}
+            related=related_news(c,[(event["source_key"],event["revision"])]).get((event["source_key"],event["revision"]),[])
+        return render_template("event.html",event=event,checks=checks,catalog=display_catalog,related=related,shot=shot,fresh=is_fresh(shot))
 
     @app.get("/system")
     def system():

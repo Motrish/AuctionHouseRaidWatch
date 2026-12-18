@@ -46,6 +46,7 @@ jobs:
           fi
       - name: Browser filter regression
         run: |
+          docker compose exec -T auctionhouseraidwatch python - < tests/seed_browser_data.py
           npm install --no-save --ignore-scripts playwright@1.58.2
           node tests/browser_filters.cjs
           node tests/browser_wowhead.cjs

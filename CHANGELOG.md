@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 — Recipe quotes and related blueposts
+
+- 85 tracked items, 49 pinned Forever recipe variants for 47 products, quantity-aware direct AH material quotes and alternative recipes.
+- Current market and minimum prices and crafting comparison in dashboard chart, market table, item detail and event views.
+- Link forum topics, revisions and repeated hotfix statements; analyze only novel statements and retain original source history.
+
 ## 0.1.7 — Compact market filters
 
 - Market and dashboard share the same compact category and item filter sizing (26 px category icons, 32 px item icons, 12 px labels on desktop).

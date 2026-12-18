@@ -59,6 +59,12 @@ const assert = require('node:assert/strict');
     await page.getByRole('link',{name:'Alle Gegenstände',exact:true}).click();assert.equal(await page.locator('tbody tr .item-link').count(),count);
     await page.goto(base+'/');assert.equal(await page.locator('select').count(),0);
     assert.deepEqual(await filterSizes(),marketSizes,'market and dashboard use identical compact sizing');
+    const initial=page.locator('[data-chart-item="13444"]');
+    assert.equal(await page.locator('[data-chart-market]').innerText(),await initial.getAttribute('data-market'));
+    assert.equal(await page.locator('[data-chart-market]').innerText(),'5g 00s 00c');
+    assert.equal(await page.locator('[data-chart-craft]').innerText(),await initial.getAttribute('data-craft'));
+    assert.equal(await page.locator('[data-chart-craft]').innerText(),'0g 75s 00c');
+    assert.match(await page.locator('[data-chart-verdict]').innerText(),/4g 25s 00c günstiger/);
     await page.locator('[data-chart-category="Flasks"]').click();
     const flaskButtons=page.locator('[data-chart-item]:visible');assert(await flaskButtons.count()>0);
     assert.equal(await page.locator('[data-chart-item]:visible:not([data-category="Flasks"])').count(),0);
@@ -67,6 +73,10 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('[data-chart-item="13511"]').getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('[data-chart-item="13511"]').getAttribute('data-item-active'),'true');
     assert.equal(await page.locator('[data-chart-item="13510"]').getAttribute('data-item-active'),'false');
+    for(const key of ['market','minimum','craft','verdict']){
+      assert.equal(await page.locator('[data-chart-'+key+']').innerText(),await page.locator('[data-chart-item="13511"]').getAttribute('data-'+key));
+    }
+    assert.equal(await page.locator('[data-chart-market]').innerText(),'25g 00s 00c');
     await page.setViewportSize({width:390,height:844});await page.goto(base+'/items?category=Potions');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     const mobileMarketSizes=await filterSizes();

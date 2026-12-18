@@ -8,7 +8,7 @@ from .catalog import load_catalog
 from .db import (connect,initialize,save_snapshot,due,record_task,overview,latest,analysis_exists,store_analysis,now,timing_profile)
 from .blizzard import Blizzard
 from .ai import market_report
-from .news import forum_posts,hotfix_post
+from .news import forum_posts,hotfix_post,reconcile_news
 from .events import process_news,process_checks
 from .http import TransportError
 from .item_visuals import CATEGORY_REPRESENTATIVES
@@ -22,7 +22,7 @@ def capture(s,blizzard,catalog):
     return f"New snapshot {sid}" if sid else "No new market observation (unchanged or older source)"
 
 def features(row):
-    return {k:row.get(k) for k in ("item_id","name","market","reference","delta","samples","units","minimum","cheap_units","p10","p90","signal")}
+    return {k:row.get(k) for k in ("item_id","name","market","reference","delta","samples","units","minimum","cheap_units","p10","p90","signal","craft_cost","craft_saving","craft_status")}
 
 def report(s,catalog):
     if not s.ai_enabled:
@@ -159,6 +159,8 @@ def collect_news(s):
             details.append(f"{source_name}: {len(records)} observed, {inserted} new")
         except (TransportError,ValueError,TypeError,KeyError) as exc:
             errors.append(f"{source_name}: {type(exc).__name__}")
+    with connect(s) as c:
+        reconcile_news(c)
     summary=f"Stored {count} new revisions" + (" ("+"; ".join(details)+")" if details else "")
     if errors:
         raise TransportError(summary+"; partial source failure: "+", ".join(errors))

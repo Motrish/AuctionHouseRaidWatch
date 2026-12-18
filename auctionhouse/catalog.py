@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from .item_visuals import forever_icon_url
 DATA=Path(__file__).parent/"data"/"items.json"
+RECIPES=DATA.with_name("recipes.json")
 
 def load_catalog():
     doc=json.loads(DATA.read_text(encoding="utf-8"))
@@ -12,10 +13,21 @@ def load_catalog():
         if type(ident) is not int or ident<=0 or ident in items or not entry["name"] or not entry["category"]:
             raise ValueError("Invalid catalog entry")
         items[ident]=entry
-    for entry in items.values():
-        for ingredient in entry.get("ingredients",[]):
-            if ingredient["id"] not in items or type(ingredient["quantity"]) is not int or ingredient["quantity"]<=0:
+    recipes=json.loads(RECIPES.read_text(encoding="utf-8"))["recipes"]
+    seen=set()
+    for recipe in recipes:
+        product=recipe["product_id"]
+        spell=recipe["spell_id"]
+        if product not in items or type(spell) is not int or spell<=0 or spell in seen or type(recipe["yield"]) is not int or recipe["yield"]<=0 or not recipe["ingredients"]:
+            raise ValueError("Invalid recipe definition")
+        seen.add(spell)
+        ingredients=set()
+        for ingredient in recipe["ingredients"]:
+            ident=ingredient["id"]
+            if ident not in items or ident in ingredients or type(ingredient["quantity"]) is not int or ingredient["quantity"]<=0:
                 raise ValueError("Invalid ingredient reference")
+            ingredients.add(ident)
+        items[product].setdefault("recipes",[]).append(recipe)
     return items
 
 

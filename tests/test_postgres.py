@@ -10,7 +10,7 @@ from auctionhouse.catalog import load_catalog
 from auctionhouse.statistics import Offer
 from auctionhouse.db import initialize,connect,save_snapshot,overview,history,latest,enqueue,spend,now,localized_catalog
 from auctionhouse.app import create_app
-from auctionhouse.events import checkpoint_plan,process_checks
+from auctionhouse.events import checkpoint_plan,process_checks,process_news
 from auctionhouse.worker import collect_news,refresh_item_names,refresh_item_visuals
 from auctionhouse.http import TransportError
 from psycopg.types.json import Jsonb
@@ -78,6 +78,51 @@ class Integration(unittest.TestCase):
             self.assertEqual(ai_client.post("/api/v1/items/13444/analysis",json={},headers={"Origin":s.public_origin}).status_code,202)
         with connect(s) as c:
             self.assertEqual(c.execute("SELECT count(*) AS n FROM item_jobs WHERE market=%s",(s.market,)).fetchone()["n"],1)
+
+
+    def test_recipe_quotes_on_upgrade_and_ui(self):
+        s=replace(self.s,region="recipes-"+uuid4().hex)
+        moment=now()
+        offers=[Offer(13444,1,10,50000,"commodity"),Offer(13463,2,3,1000,"commodity"),
+                Offer(13467,3,2,2000,"commodity"),Offer(8925,4,1,500,"commodity")]
+        # Upgrade from a snapshot with the same offers but no new recipe quotes.
+        old={i:{k:v for k,v in entry.items() if k!="recipes"} for i,entry in self.catalog.items()}
+        old_id=save_snapshot(s,offers,old,moment,moment)
+        new_id=save_snapshot(s,offers,self.catalog,moment,moment+timedelta(seconds=1))
+        self.assertNotEqual(old_id,new_id)
+        self.assertIsNone(save_snapshot(s,offers,self.catalog,moment,moment+timedelta(seconds=2)))
+        client=create_app(s).test_client()
+        row=next(r for r in client.get("/api/v1/items").json["items"] if r["item_id"]==13444)
+        self.assertEqual(row["craft_cost"],7500)
+        self.assertEqual(row["craft_saving"],42500)
+        for route in ["/","/items?item=13444","/items/13444"]:
+            response=client.get(route)
+            self.assertEqual(response.status_code,200)
+            self.assertIn(b"0g 75s 00c",response.data)
+        self.assertIn(b"4g 25s 00c",client.get("/items?item=13444").data)
+
+    def test_repeated_bluepost_does_not_create_new_event(self):
+        s=replace(self.s,region="news-"+uuid4().hex,provider="openai",model="test",ai_key="fake")
+        key="test:"+uuid4().hex
+        line="Major Mana Potion now restores additional mana during raids "+key
+        t=now()
+        with connect(s) as c:
+            # Mark unrelated pre-existing fixtures as reviewed for this isolated market.
+            c.execute("INSERT INTO news_reviews(market,source_key,revision,payload) SELECT %s,source_key,revision,%s FROM news",(s.market,Jsonb({"relevant":False})))
+            for suffix,body,offset in [("hotfix",line,-2),("forum",line,-1)]:
+                c.execute("INSERT INTO news(source_key,revision,topic,title,url,published_at,observed_at,body) VALUES(%s,'r',%s,%s,'https://worldofwarcraft.blizzard.com/',%s,%s,%s)",
+                          (key+suffix,key+suffix,suffix,t+timedelta(minutes=offset),t+timedelta(minutes=offset),body))
+        classification={"relevant":True,"event_type":"consumable","items":[13444],"evidence":line}
+        prediction={"summary":"Test","items":[{"item_id":13444,"direction":"unknown","percent":None,"reason":"Test"}]}
+        with patch("auctionhouse.events.ask",side_effect=[classification,prediction]) as ai:
+            process_news(s,self.catalog)
+            process_news(s,self.catalog)
+            self.assertEqual(ai.call_count,2)
+        with connect(s) as c:
+            self.assertEqual(c.execute("SELECT count(*) AS n FROM events WHERE market=%s",(s.market,)).fetchone()["n"],1)
+            review=c.execute("SELECT payload FROM news_reviews WHERE market=%s AND source_key=%s",(s.market,key+"forum")).fetchone()
+            self.assertTrue(review["payload"]["duplicate"])
+        self.assertIn(b"Wiederholte Inhalte",create_app(s).test_client().get("/news").data)
 
     def test_hotfix_ingestion_and_deduplication(self):
         s=replace(self.s,news_enabled=True)
