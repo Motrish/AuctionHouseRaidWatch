@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 — German item names and AI diagnostics
+
+- German display names and categories by default; local catalog translations are explicitly distinguished from Blizzard API-confirmed names. English aliases remain searchable.
+- Persistent localized item-name cache in PostgreSQL (bounded background refresh; no impact on the AH collector or historical IDs).
+- German task, event and status labels; explicit missing API-key/model diagnostics and last successful analysis.
+- Operator-only AI status and quota-accounted live connection test; no credentials printed or transmitted to the browser.
+
 ## 0.1.1 — startup and news collector fix
 
 - Disable unused Gunicorn control socket to preserve the read-only, non-root container.

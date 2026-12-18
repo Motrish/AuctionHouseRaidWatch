@@ -1,4 +1,4 @@
-# AuctionHouseRaidWatch · v0.1.1 Preview
+# AuctionHouseRaidWatch · v0.1.2 Preview
 
 Eigenständiges WoW-Forever-Marktdashboard für Raid-Verbrauchsgüter; spätere native Guildwatch-Integration vorbereitet. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
 
@@ -30,9 +30,25 @@ Web-App: Port 8091, standardmäßig ausschließlich Loopback. Falls Nginx Proxy 
 - Versionierter Startkatalog (`auctionhouse/data/items.json`), keine Vollmarktarchivierung. Quelle: [Forever Wiki, Raid consumables und Hotfixes vom 11.12.](https://wowfwiki.com/wiki/Raid_consumables). 26 Rezept-Outputs dokumentiert; zusätzliche Materialien/klassische IDs als vorläufig markiert. Nicht vollständig validiert; weitere Kategorien und tatsächliche Vendorpreise folgen. Herstellungskosten sind nur bei vollständig beobachtbaren Zutatenpreisen verfügbar.
 - Community-API-Referenzen: [Hauszuordnung](https://us.forums.blizzard.com/en/blizzard/t/wow-forever-auction-api-what-do-the-5-sets-of-auction-house/60822), [AH-Routen](https://blizzard.pinta.land/forever/auctions/), [NIST MAD](https://www.itl.nist.gov/div898/software/dataplot/refman2/auxillar/mad.htm).
 
+## Sprache
+
+Die Oberfläche und KI-Berichte sind deutsch. `WOW_ITEM_LOCALE=de_DE` ist der Standard; `en_GB` zeigt englische Gegenstandsnamen. Deutsche Kataloganzeigen sind als nicht API-verifizierte Übersetzungen gekennzeichnet, bis der Worker den entsprechenden Namen aus der lokalisierten statischen Forever-API bestätigt hat. Der Worker lädt bis zu acht Namen alle 15 Minuten, speichert sie separat in PostgreSQL und behält bei 404/fehlender Übersetzung den Katalog oder einen früher bestätigten Namen. Die Item-ID und die gesamte Preis- bzw. Ereignishistorie bleiben unverändert. Englische Originalnamen bleiben durchsuchbar. Original-Bluepost-Titel werden nicht als offizielle deutsche Übersetzungen ausgegeben.
+
 ## KI
 
 `AI_PROVIDER=none|nvidia|google|openai`, `AI_MODEL` entsprechend dem eigenen API-Zugang; alle Keys bleiben serverseitig. Modellwechsel hat eigene Analyse-Caches. Gemeinsames tägliches Aufruflimit (UTC, nicht Tokenlimit); Aufrufe zählen auch bei Fehlern. Marktintervall 30 Minuten, identische Snapshots werden nicht erneut kostenpflichtig analysiert. Itemanalysen werden beim Öffnen in die persistent deduplizierte Queue gestellt, wenn aktuelle Daten und KI vorhanden sind. Antworten werden validiert; keine frei formulierten Nutzerprompts, kein KI-Toolzugriff auf DB oder Netzwerk. Nicht unterstützte Modelle/ungültige JSON-Antworten werden in Diagnose sichtbar.
+
+Die Systemdiagnose zeigt fehlendes Modell bzw. fehlenden Anbieter-Key, ohne Zugangsdaten offenzulegen. Prüfen (ohne einen KI-Aufruf auszulösen):
+
+```bash
+docker compose exec worker python -m auctionhouse.cli ai-status
+```
+
+Echter API-Verbindungstest (zählt als ein Aufruf des konfigurierten Anbieters; kein Marktbericht):
+
+```bash
+docker compose exec worker python -m auctionhouse.cli ai-test
+```
 
 ## Blueposts / Marktgedächtnis
 

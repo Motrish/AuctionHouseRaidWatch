@@ -51,3 +51,10 @@ CREATE TABLE IF NOT EXISTS event_checks (
  review_provider text, review_model text, PRIMARY KEY(event_id,stage)
 );
 CREATE INDEX IF NOT EXISTS event_checks_due ON event_checks(due_at) WHERE completed_at IS NULL;
+
+-- Localized static metadata is independent of auction observations and item history.
+CREATE TABLE IF NOT EXISTS item_metadata (
+ region text NOT NULL, locale text NOT NULL, item_id integer NOT NULL,
+ name text, last_attempt timestamptz NOT NULL, last_success timestamptz, status text NOT NULL,
+ PRIMARY KEY(region,locale,item_id)
+);

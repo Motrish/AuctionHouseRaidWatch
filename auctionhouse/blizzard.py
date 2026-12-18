@@ -26,15 +26,33 @@ class Blizzard:
         self.token=data["access_token"]
         self.expires=time.monotonic()+max(30,int(data.get("expires_in",3600))-60)
 
-    def get(self,path):
+    def get(self,path,namespace="dynamic",locale=None):
         self.authenticate()
-        query=urlencode({"namespace":f"dynamic-forever-{self.s.region}","locale":"en_GB" if self.s.region=="eu" else "en_US"})
+        query=urlencode({"namespace":f"{namespace}-forever-{self.s.region}","locale":locale or ("en_GB" if self.s.region=="eu" else "en_US")})
         try:
             return json_request(f"https://{self.s.region}.api.blizzard.com{path}?{query}",headers={"Authorization":"Bearer "+self.token})
         except TransportError as exc:
             if str(exc)=="Upstream HTTP 401":
                 self.token=None
             raise
+
+    def item_name(self,item_id,locale):
+        try:
+            doc,_=self.get(f"/data/wow/item/{item_id}",namespace="static",locale=locale)
+        except TransportError as exc:
+            if str(exc)=="Upstream HTTP 404":
+                return None
+            raise
+        if not isinstance(doc,dict) or doc.get("id")!=item_id:
+            raise TransportError("Unexpected item metadata response")
+        name=doc.get("name")
+        if isinstance(name,dict):
+            name=name.get(locale)
+        if name is None:
+            return None
+        if not isinstance(name,str) or not name.strip() or len(name)>250:
+            raise TransportError("Invalid localized item name")
+        return name.strip()
 
     def fetch(self, tracked):
         base=f"/data/wow/ruleset/{self.s.ruleset}/auctions"

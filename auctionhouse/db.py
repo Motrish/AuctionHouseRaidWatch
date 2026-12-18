@@ -5,6 +5,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from .statistics import aggregate,fingerprint,signal,change
+from .catalog import present_catalog
 
 UTC=timezone.utc
 
@@ -44,7 +45,13 @@ def save_snapshot(s,offers,catalog,source_at,observed_at=None):
                 [(sid,i,*(r[k] for k in ("units","listings","minimum","market","maximum","mad","p10","p90","cheap_units","depth20"))) for i,r in rows.items()])
         return sid
 
+def localized_catalog(c,s,catalog):
+    names=c.execute("SELECT item_id,name FROM item_metadata WHERE region=%s AND locale=%s AND name IS NOT NULL",
+                    (s.region,s.item_locale)).fetchall()
+    return present_catalog(catalog,s.item_locale,{r["item_id"]:r["name"] for r in names})
+
 def overview(c,s,catalog):
+    catalog=localized_catalog(c,s,catalog)
     shot=latest(c,s.market)
     if not shot:
         return None,[{**v,"item_id":i,"market":None,"minimum":None,"units":0,"samples":0,"signal":"insufficient","delta":None} for i,v in catalog.items()]

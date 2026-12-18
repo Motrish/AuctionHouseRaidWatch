@@ -16,3 +16,20 @@ def load_catalog():
             if ingredient["id"] not in items or type(ingredient["quantity"]) is not int or ingredient["quantity"]<=0:
                 raise ValueError("Invalid ingredient reference")
     return items
+
+
+CATEGORY_LABELS={"Materials":"Herstellungsmaterialien","Flasks":"Fläschchen","Elixirs":"Elixiere","Potions":"Tränke",
+                 "Weapon buffs":"Waffenverbesserungen","Other":"Sonstiges","Food":"Buff-Food","Enchanting":"Verzauberungsmaterialien"}
+
+def present_catalog(catalog,locale,official_names=None):
+    """Stable IDs, categories and English search aliases; explicit translation provenance."""
+    official_names=official_names or {}
+    result={}
+    for i,entry in catalog.items():
+        localized=official_names.get(i)
+        fallback=entry.get("name_de") if locale=="de_DE" else entry["name"]
+        source="Blizzard-API" if localized else "Katalogübersetzung (nicht API-verifiziert)" if locale=="de_DE" and fallback else "Englischer Katalogname"
+        result[i]={**entry,"name":localized or fallback or entry["name"],"name_en":entry["name"],
+                   "category_label":CATEGORY_LABELS.get(entry["category"],entry["category"]),
+                   "name_source":source,"name_locale":locale}
+    return result

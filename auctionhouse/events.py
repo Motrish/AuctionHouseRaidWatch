@@ -54,7 +54,7 @@ def process_news(s,catalog):
               "effective_at must be explicit ISO UTC date AND time; null for date-only, speculative or unknown. "
               "effective_confirmed true only when the text explicitly confirms the exact change has gone live at that time. "
               "Ignore unconfirmed player comments. Do not invent dates.")
-        raw=ask(s,task,{"article":stripped,"catalog":[{"id":i,"name":v["name"]} for i,v in catalog.items()]})
+        raw=ask(s,task,{"article":stripped,"catalog":[{"id":i,"name":v["name"],"name_de":v.get("name_de")} for i,v in catalog.items()]})
         spec=classify(raw,post["body"],catalog)
         if spec is None:
             with connect(s) as c:

@@ -2,16 +2,19 @@
 from datetime import timedelta
 from flask import Flask,render_template,request,jsonify,abort
 from . import __version__
-from .catalog import load_catalog
+from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
-from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile
+from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
+
+from .presentation import TASK_NAMES,EVENT_TYPES,STAGES,DIRECTIONS,PROVIDERS,FACTIONS,display_task
 
 def create_app(settings=None):
     s=settings or load()
     catalog=load_catalog()
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
-    app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · Ruleset {s.ruleset} · {s.faction.title()}",ai_enabled=s.ai_enabled)
+    app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
+        category_labels=CATEGORY_LABELS,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     @app.after_request
     def headers(response):
@@ -57,7 +60,7 @@ def create_app(settings=None):
             events=c.execute("""SELECT id,event_type,prediction,announced_at,effective_at,effective_confirmed FROM events
                 WHERE market=%s ORDER BY created_at DESC LIMIT 5""",(s.market,)).fetchall()
             tasks=task_list(c,s)
-        return render_template("dashboard.html",shot=shot,rows=rows,deals=deals,alerts=alerts,report=report,events=events,tasks=tasks,fresh=fresh)
+        return render_template("dashboard.html",shot=shot,rows=rows,deals=deals,alerts=alerts,report=report,events=events,tasks=tasks,fresh=fresh,item_names={r["item_id"]:r["name"] for r in rows})
 
     @app.get("/items")
     def items():
@@ -66,7 +69,7 @@ def create_app(settings=None):
         query=request.args.get("q","")[:100].casefold()
         cat=request.args.get("category","")
         categories=sorted({v["category"] for v in catalog.values()})
-        filtered=[r for r in rows if (not query or query in r["name"].casefold() or query==str(r["item_id"]))
+        filtered=[r for r in rows if (not query or query in r["name"].casefold() or query in r["name_en"].casefold() or query in r.get("name_de","").casefold() or query==str(r["item_id"]))
                   and (not cat or r["category"]==cat)]
         return render_template("items.html",rows=filtered,categories=categories,category=cat,q=query,shot=shot,fresh=is_fresh(shot))
 
@@ -143,13 +146,19 @@ def create_app(settings=None):
             if not event:
                 abort(404)
             checks=c.execute("SELECT * FROM event_checks WHERE event_id=%s ORDER BY due_at",(event_id,)).fetchall()
-        return render_template("event.html",event=event,checks=checks,catalog=catalog)
+            display_catalog=localized_catalog(c,s,catalog)
+        return render_template("event.html",event=event,checks=checks,catalog=display_catalog)
 
     @app.get("/system")
     def system():
         with connect(s) as c:
             tasks=task_list(c,s)
             usage=c.execute("SELECT calls FROM ai_usage WHERE day=(now() AT TIME ZONE 'UTC')::date").fetchone()
-        return render_template("system.html",tasks=tasks,provider=s.provider,model=s.model,limit=s.ai_daily_limit,usage=usage)
+            last_analysis=c.execute("SELECT max(created_at) AS at FROM analyses WHERE market=%s AND provider=%s AND model=%s",(s.market,s.provider,s.model)).fetchone()["at"]
+            verified=c.execute("SELECT count(*) AS n FROM item_metadata WHERE region=%s AND locale=%s AND name IS NOT NULL",(s.region,s.item_locale)).fetchone()["n"]
+        return render_template("system.html",tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
+            model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
+            last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
+            item_locale=s.item_locale)
 
     return app

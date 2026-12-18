@@ -27,14 +27,29 @@ class Settings:
     blizzard_secret: str = field(repr=False)
     ai_daily_limit: int
     news_enabled: bool
+    item_locale: str = "de_DE"
 
     @property
     def market(self):
         return f"{self.region}:{self.ruleset}:{self.house}"
 
     @property
+    def ai_key_env(self):
+        return {"nvidia":"NVIDIA_API_KEY","google":"GOOGLE_API_KEY","openai":"OPENAI_API_KEY"}.get(self.provider)
+
+    @property
+    def ai_issue(self):
+        if self.provider=="none":
+            return "Kein KI-Anbieter ausgewählt"
+        if not self.model.strip():
+            return "AI_MODEL fehlt"
+        if not self.ai_key.strip():
+            return f"{self.ai_key_env} fehlt oder ist leer"
+        return None
+
+    @property
     def ai_enabled(self):
-        return self.provider != "none" and bool(self.model and self.ai_key)
+        return self.ai_issue is None
 
 def load():
     region = os.getenv("WOW_REGION", "eu").lower()
@@ -58,9 +73,12 @@ def load():
         database_url = make_conninfo(host=os.getenv("PGHOST","postgres"), port=5432, dbname=os.getenv("POSTGRES_DB","raidwatch"),
                                      user=os.getenv("POSTGRES_USER","raidwatch"), password=os.getenv("POSTGRES_PASSWORD",""),
                                      connect_timeout=5)
+    item_locale=os.getenv("WOW_ITEM_LOCALE","de_DE")
+    if item_locale not in {"de_DE","en_GB"}:
+        raise ValueError("WOW_ITEM_LOCALE must be de_DE or en_GB")
     return Settings(database_url, region, integer("WOW_RULESET_ID",2,1,1000), integer("WOW_AUCTION_HOUSE_ID",111,1,10000),
                     faction, origin, integer("AH_POLL_INTERVAL_MINUTES",15,5,1440),
                     integer("AI_ANALYSIS_INTERVAL_MINUTES",30,10,1440), integer("NEWS_POLL_INTERVAL_MINUTES",15,10,1440),
-                    provider, os.getenv("AI_MODEL",""), os.getenv(keys[provider],"") if keys[provider] else "",
+                    provider, os.getenv("AI_MODEL","").strip(), os.getenv(keys[provider],"").strip() if keys[provider] else "",
                     os.getenv("BLIZZARD_CLIENT_ID",""), os.getenv("BLIZZARD_CLIENT_SECRET",""),
-                    integer("AI_MAX_CALLS_PER_UTC_DAY",120,1,2000), os.getenv("NEWS_ENABLED","true").lower()=="true")
+                    integer("AI_MAX_CALLS_PER_UTC_DAY",120,1,2000), os.getenv("NEWS_ENABLED","true").lower()=="true", item_locale)

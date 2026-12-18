@@ -1,7 +1,9 @@
 """Operator-only CLI. Confirm exact effective timestamps when official text is ambiguous."""
 import argparse
 from .config import load
-from .db import initialize,connect,now
+from .db import initialize,connect,now,record_task
+from .ai import ask
+from .http import TransportError
 from .news import timestamp
 from .events import STAGES_EFFECT
 from datetime import timedelta
@@ -10,6 +12,8 @@ def main():
     parser=argparse.ArgumentParser()
     sub=parser.add_subparsers(dest="command",required=True)
     sub.add_parser("init")
+    sub.add_parser("ai-status",help="Show non-secret KI configuration")
+    sub.add_parser("ai-test",help="Perform one quota-accounted KI API test")
     confirm=sub.add_parser("confirm-effective")
     confirm.add_argument("event_id",type=int)
     confirm.add_argument("utc_timestamp",help="Verified ISO 8601 timestamp with timezone")
@@ -17,6 +21,26 @@ def main():
     s=load()
     if args.command=="init":
         initialize(s)
+        return
+    if args.command=="ai-status":
+        print(f"Anbieter: {s.provider}; Modell: {s.model or '—'}")
+        print(f"Status: {s.ai_issue or 'Konfiguriert; API-Verbindung noch nicht nachgewiesen'}")
+        return
+    if args.command=="ai-test":
+        if not s.ai_enabled:
+            parser.exit(2,"KI nicht konfiguriert: "+s.ai_issue+"\n")
+        initialize(s)
+        try:
+            answer=ask(s,'Gib genau ein JSON-Objekt mit der Eigenschaft ok=true zurück.',{"test":"raidwatch"})
+            if answer.get("ok") is not True:
+                raise TransportError("KI-Verbindungstest: erwartetes JSON fehlt")
+        except TransportError as exc:
+            with connect(s) as c:
+                record_task(c,s,"ai_probe","error",str(exc))
+            parser.exit(1,f"KI-Verbindungstest fehlgeschlagen: {exc}\n")
+        with connect(s) as c:
+            record_task(c,s,"ai_probe","ok","KI-Verbindungstest erfolgreich")
+        print("KI-Verbindungstest erfolgreich: Anbieter hat gültiges JSON geliefert.")
         return
     effective=timestamp(args.utc_timestamp)
     if effective>now():

@@ -24,7 +24,7 @@ def features(row):
 
 def report(s,catalog):
     if not s.ai_enabled:
-        return "AI disabled"
+        return "KI deaktiviert: "+s.ai_issue
     with connect(s) as c:
         shot,rows=overview(c,s,catalog)
         if not shot:
@@ -41,7 +41,7 @@ def report(s,catalog):
 
 def item_jobs(s,catalog):
     if not s.ai_enabled:
-        return "AI disabled"
+        return "KI deaktiviert: "+s.ai_issue
     with connect(s) as c:
         shot,rows=overview(c,s,catalog)
         if not shot:
@@ -71,6 +71,31 @@ def item_jobs(s,catalog):
             c.execute("UPDATE item_jobs SET state='done' WHERE market=%s AND item_id=%s AND snapshot_id=%s AND provider=%s AND model=%s",
                       (s.market,i,shot["id"],s.provider,s.model))
     return f"Processed {len(jobs)} item requests"
+
+def refresh_item_names(s,blizzard,catalog):
+    if not s.blizzard_id or not s.blizzard_secret:
+        return "Itemnamen: Blizzard-Zugangsdaten fehlen"
+    with connect(s) as c:
+        rows=c.execute("SELECT * FROM item_metadata WHERE region=%s AND locale=%s",(s.region,s.item_locale)).fetchall()
+    checked={r["item_id"]:r for r in rows}
+    cutoff=now()
+    pending=[i for i in catalog if i not in checked or checked[i]["last_attempt"]<=cutoff-timedelta(days=7 if checked[i]["status"]=="ok" else 1)]
+    found=missing=0
+    for i in pending[:8]:
+        name=blizzard.item_name(i,s.item_locale)
+        status="ok" if name else "missing"
+        with connect(s) as c:
+            c.execute("""INSERT INTO item_metadata(region,locale,item_id,name,last_attempt,last_success,status)
+                VALUES(%s,%s,%s,%s,now(),CASE WHEN %s='ok' THEN now() END,%s)
+                ON CONFLICT(region,locale,item_id) DO UPDATE SET
+                name=COALESCE(excluded.name,item_metadata.name),last_attempt=now(),
+                last_success=COALESCE(excluded.last_success,item_metadata.last_success),status=excluded.status""",
+                (s.region,s.item_locale,i,name,status,status))
+        if name:
+            found+=1
+        else:
+            missing+=1
+    return f"Itemnamen: {found} aktualisiert, {missing} ohne API-Übersetzung, {max(0,len(pending)-8)} ausstehend"
 
 def collect_news(s):
     if not s.news_enabled:
@@ -143,6 +168,7 @@ def run():
                     supervised(s,"event_classification",5,lambda:process_news(s,catalog))
                     supervised(s,"event_checks",5,lambda:process_checks(s))
                     supervised(s,"item_ai",1,lambda:item_jobs(s,catalog))
+                    supervised(s,"item_names",15,lambda:refresh_item_names(s,blizzard,catalog))
                     time.sleep(10)
         except psycopg.Error:
             log.warning("Database unavailable; retry in 20 seconds")

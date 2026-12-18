@@ -8,10 +8,10 @@ from unittest.mock import patch
 from auctionhouse.config import load
 from auctionhouse.catalog import load_catalog
 from auctionhouse.statistics import Offer
-from auctionhouse.db import initialize,connect,save_snapshot,overview,history,latest,enqueue,spend,now
+from auctionhouse.db import initialize,connect,save_snapshot,overview,history,latest,enqueue,spend,now,localized_catalog
 from auctionhouse.app import create_app
 from auctionhouse.events import checkpoint_plan,process_checks
-from auctionhouse.worker import collect_news
+from auctionhouse.worker import collect_news,refresh_item_names
 from auctionhouse.http import TransportError
 from psycopg.types.json import Jsonb
 
@@ -100,3 +100,36 @@ class Integration(unittest.TestCase):
                 collect_news(s)
         with connect(s) as c:
             self.assertEqual(c.execute("SELECT count(*) AS n FROM news WHERE body LIKE %s",("%"+unique+"%",)).fetchone()["n"],1)
+
+    def test_localized_item_cache_and_search(self):
+        s=replace(self.s,region="translation-"+uuid4().hex,item_locale="de_DE",blizzard_id="fake",blizzard_secret="fake")
+        subset={13444:self.catalog[13444],13443:self.catalog[13443]}
+        from unittest.mock import Mock
+        upstream=Mock()
+        upstream.item_name.side_effect=lambda item,locale: "Verifizierter Testtrank" if item==13444 else None
+        detail=refresh_item_names(s,upstream,subset)
+        self.assertIn("1 aktualisiert, 1 ohne API",detail)
+        with connect(s) as c:
+            loc=localized_catalog(c,s,subset)
+            self.assertEqual(loc[13444]["name"],"Verifizierter Testtrank")
+            self.assertEqual(loc[13444]["name_source"],"Blizzard-API")
+            self.assertEqual(loc[13443]["name"],"Überragender Manatrank")
+            self.assertEqual(loc[13444]["name_en"],"Major Mana Potion")
+        app=create_app(s)
+        client=app.test_client()
+        self.assertIn(b"Verifizierter Testtrank",client.get("/items?q=Major+Mana+Potion").data)
+        self.assertIn(b"Verifizierter Testtrank",client.get("/items?q=Verifizierter+Testtrank").data)
+        self.assertIn("Tränke".encode(),client.get("/items?category=Potions").data)
+        self.assertIn("Blizzard-API".encode(),client.get("/items/13444").data)
+        with connect(s) as c:
+            en=localized_catalog(c,replace(s,item_locale="en_GB"),subset)
+            self.assertEqual(en[13444]["name"],"Major Mana Potion")
+        status=client.get("/system")
+        self.assertEqual(status.status_code,200)
+        self.assertNotIn(b"fake",status.data)
+
+    def test_system_ai_configuration_error_is_explicit(self):
+        s=replace(self.s,provider="nvidia",model="test-model",ai_key="")
+        r=create_app(s).test_client().get("/system")
+        self.assertEqual(r.status_code,200)
+        self.assertIn(b"NVIDIA_API_KEY fehlt oder ist leer",r.data)
