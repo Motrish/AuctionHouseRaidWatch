@@ -18,7 +18,11 @@ function start(){
       try{entity=api.getEntity(type,item,env,locale);}catch{attempt(index+1);return;}
       const rendered=target.querySelector('.wowhead-tooltip[data-env="classicplus"][data-visible="yes"]');
       if(rendered&&typeof entity?.data?.tooltip==="string"&&entity.data.tooltip.trim()&&typeof entity.data.name==="string"&&!entity.data.error){
-        const report=()=>{const height=Math.ceil(content.getBoundingClientRect().height);if(height>0)notify({state:"ready",height,locale});};
+        const report=()=>{
+          const bounds=content.getBoundingClientRect();
+          const width=Math.ceil(bounds.width),height=Math.ceil(bounds.height);
+          if(width>0&&height>0)notify({state:"ready",width,height,locale});
+        };
         // Hidden cross-origin frames can have animation frames throttled. Report synchronous layout first.
         report();
         setTimeout(report,100);

@@ -25,9 +25,32 @@ window.WH={Types:{ITEM:3},dataEnv:{CLASSICPLUS:16},Tooltips:{
   await page.goto(base+'/items?category=Potions');
   assert.equal(requests.length,0,'no Wowhead lookup without user interaction');
   const item=id=>page.locator(`.item-tiles [data-wowhead-url="/tooltip/wowhead/${id}"]`);
-  const live=page.locator('#item-tooltip.wowhead-live');const frame=page.frameLocator('iframe.wowhead-frame');
+  const live=page.locator('body > iframe.wowhead-frame.is-ready');const frame=page.frameLocator('iframe.wowhead-frame');
+  const local=page.locator('#item-tooltip');
+  // Track every displayed state, including the waiting phase: never show both cards,
+  // and do not flash the local card while a successful external tooltip loads.
+  await page.evaluate(()=>{
+    window.tooltipStates=[];
+    new MutationObserver(()=>{
+      const external=document.querySelector('iframe.wowhead-frame.is-ready');
+      const fallback=document.querySelector('#item-tooltip:not([hidden])');
+      window.tooltipStates.push({external:!!external,fallback:!!fallback});
+    }).observe(document.body,{subtree:true,attributes:true,childList:true});
+  });
+  async function checkStandalone(){
+    assert.equal(await local.isVisible(),false,'local card is completely hidden');
+    assert.equal(await local.locator('iframe').count(),0,'no tooltip inside the local card');
+    const style=await live.evaluate(el=>{const s=getComputedStyle(el),b=el.getBoundingClientRect();return {
+      parent:el.parentElement.tagName,background:s.backgroundColor,border:s.borderTopWidth,padding:s.paddingTop,
+      opacity:s.opacity,position:s.position,inside:b.left>=9&&b.top>=9&&b.right<=innerWidth-9&&b.bottom<=innerHeight-9,width:b.width,height:b.height};});
+    assert.deepEqual({...style,width:undefined,height:undefined},{parent:'BODY',background:'rgba(0, 0, 0, 0)',border:'0px',padding:'0px',opacity:'1',position:'fixed',inside:true,width:undefined,height:undefined});
+    const contents=await frame.locator('#wowhead-content').boundingBox();
+    assert(contents&&Math.abs(contents.width-style.width)<=2&&Math.abs(contents.height-style.height)<=2,'frame matches native content');
+  }
   await item(13444).hover();await live.waitFor({state:'visible',timeout:12000});
   assert.equal(await live.getAttribute('data-wowhead-locale'),'3');
+  await checkStandalone();
+  assert.equal(await page.evaluate(()=>window.tooltipStates.some(s=>s.fallback)),false,'no interim local card for a successful tooltip');
   assert.match(await frame.locator('#wowhead-content').innerText(),/Locale 3 \/ 16 \/ isolated true/);
   assert.equal(await page.locator('iframe.wowhead-frame').getAttribute('sandbox'),'allow-scripts');
   assert.equal(await page.evaluate(()=>window.WH===undefined),true,'external code must not execute in parent');
@@ -35,11 +58,17 @@ window.WH={Types:{ITEM:3},dataEnv:{CLASSICPLUS:16},Tooltips:{
   assert.equal(await page.locator('iframe.wowhead-frame').count(),0);
   await item(13443).hover();await live.waitFor({state:'visible'});assert.equal(await live.getAttribute('data-wowhead-locale'),'0');
   assert.match(await frame.locator('#wowhead-content').innerText(),/Locale 0 \/ 16/);
-  await item(13442).hover();await page.locator('#item-tooltip:not(.wowhead-live)').waitFor({state:'visible'});
+  await checkStandalone();
+  await item(13442).hover();await local.waitFor({state:'visible'});
   assert.match(await page.locator('#item-tooltip').innerText(),/Item #13442/);
-  await page.waitForTimeout(300);await page.locator('iframe.wowhead-frame').waitFor({state:"detached"});
+  await page.locator('iframe.wowhead-frame').waitFor({state:"detached"});
+  assert.equal(await page.evaluate(()=>window.tooltipStates.some(s=>s.fallback&&s.external)),false,'multiple tooltips are never displayed simultaneously');
   await item(13444).click();assert.equal(new URL(page.url()).searchParams.get('item'),'13444');assert.equal(await page.locator('tbody .item-link').count(),1);
   await page.goto(base+'/');await page.locator('[data-chart-item="13444"]').hover();await live.waitFor({state:'visible'});
+  await checkStandalone();
+  await page.keyboard.press('Escape');await live.waitFor({state:'hidden'});
+  await page.setViewportSize({width:390,height:844});await page.goto(base+'/items?category=Potions');
+  await item(13444).hover();await live.waitFor({state:'visible'});await checkStandalone();
   await page.keyboard.press('Escape');await live.waitFor({state:'hidden'});
   console.log('Wowhead primary, Forever/DE, EN fallback, local fallback, sandbox and native selection checked.');
  }finally{await browser.close()}

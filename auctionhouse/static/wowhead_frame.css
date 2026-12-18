@@ -1,1 +1,7 @@
-html,body{margin:0;padding:0;background:transparent;color:#fff;color-scheme:dark;overflow:hidden}#wowhead-content{box-sizing:border-box;padding:2px;max-width:100%;display:flow-root}#wowhead-content .wowhead-tooltip-inline{max-width:100%;margin:0;overflow-wrap:anywhere}#wowhead-content .wowhead-tooltip{max-width:100%;overflow-wrap:anywhere}#wowhead-content .wowhead-tooltip table{max-width:100%}#wowhead-content a{pointer-events:none}
+html,body{margin:0;padding:0;background:transparent;color:#fff;color-scheme:normal;overflow:hidden}
+#wowhead-content{box-sizing:border-box;padding:2px;width:max-content;max-width:100%;display:flow-root}
+#wowhead-content .wowhead-tooltip-inline{max-width:100%;margin:0;overflow-wrap:anywhere}
+#wowhead-content .wowhead-tooltip{max-width:100%;overflow-wrap:anywhere}
+#wowhead-content .wowhead-tooltip-inline-icon .wowhead-tooltip{max-width:calc(100% - 44px)}
+#wowhead-content .wowhead-tooltip table{max-width:100%}
+#wowhead-content a{pointer-events:none}
