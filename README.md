@@ -1,4 +1,4 @@
-# AuctionHouseRaidWatch · v0.1.4 Preview
+# AuctionHouseRaidWatch · v0.1.5 Preview
 
 Eigenständiges WoW-Forever-Marktdashboard für Raid-Verbrauchsgüter; spätere native Guildwatch-Integration vorbereitet. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
 
@@ -42,7 +42,7 @@ Der Worker lädt Original-Icon-URLs über `/data/wow/media/item/{id}` und lokali
 
 ### Wowhead Forever (primär)
 
-Standardmäßig zeigt die App beim Überfahren oder Tastaturfokus das offizielle Wowhead-Widget im isolierten Tooltip-Fenster. Die Datenumgebung wird explizit auf Forever (16) gesetzt. Bei `WOW_ITEM_LOCALE=de_DE` wird zuerst Deutsch, dann Englisch innerhalb derselben Forever-Datenbank versucht. Der eigene lokale Tooltip ist sofort verfügbar und bleibt bei nicht geladenem Skript, unbekannten IDs, blockiertem Netzwerk oder Widget-Fehler sichtbar. Item-Icons und Filter bleiben eigenständig; kein API- oder KI-Aufruf wird durch Hover ausgelöst.
+Standardmäßig zeigt die App beim Überfahren oder Tastaturfokus ausschließlich den originalen Wowhead-Tooltip mit WoW-Icon in einer transparenten, frei positionierten Sandbox. Die Datenumgebung wird explizit auf Forever (16) gesetzt. Bei `WOW_ITEM_LOCALE=de_DE` wird zuerst Deutsch, dann Englisch innerhalb derselben Forever-Datenbank versucht. Der lokale Tooltip erscheint ausschließlich bei deaktiviertem Wowhead, nicht geladenem Skript, unbekannten IDs, blockiertem Netzwerk oder Widget-Fehler (spätestens nach 10 Sekunden Ladezeit). Es gibt keinen zusätzlichen RaidWatch-Rahmen oder Marktpreis im originalen Tooltip. Item-Icons und Filter bleiben eigenständig; kein API- oder KI-Aufruf wird durch Hover ausgelöst.
 
 Die Integration nutzt [Wowheads offiziellen Tooltip-Loader](https://www.wowhead.com/forever/tooltips) und dessen inline Tooltip-Renderer. Externe Skripte und Inline-Stile sind nur in einem separaten, opaken `sandbox=allow-scripts`-Iframe mit eigener restriktiver CSP gestattet. Das Hauptdokument bleibt bei `script-src 'self'`; keine Anwendungsdaten, Zugangsdaten oder privilegierten Aktionen werden an das Widget übergeben. Nachrichten aus dem Frame sind auf Darstellungsstatus, Größe und Sprache beschränkt. Der Browser kontaktiert erst beim Tooltip die Wowhead-CDNs/Datenschnittstellen; Drittanbieter erhalten dabei insbesondere IP-Adresse und angefragte Item-ID, aber der HTTP-Referrer wird unterdrückt. `WOWHEAD_TOOLTIPS_ENABLED=false` in `.env` schaltet die externe Einbettung vollständig ab; lokale Tooltips bleiben aktiv. Eine neue `.env` ist für das Upgrade nicht erforderlich.
 

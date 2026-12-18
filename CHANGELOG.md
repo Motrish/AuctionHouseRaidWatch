@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 — Standalone Wowhead tooltips
+
+- Display the original Wowhead tooltip and its icon directly on a transparent, independently positioned sandbox frame; no surrounding RaidWatch card, duplicated price or footer.
+- Display local item details only if Wowhead is unavailable or disabled; no temporary local card during successful loading.
+- Verify mutually exclusive surfaces, intrinsic tooltip sizing, viewport placement and live rendering in Chromium.
+
 ## 0.1.4 — Wowhead Forever tooltips
 
 - Official Wowhead Forever tooltips as primary source, German with English fallback, retaining existing local tooltip and icon filters.
