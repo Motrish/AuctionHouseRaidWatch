@@ -68,12 +68,14 @@ window.WH={Types:{ITEM:3},dataEnv:{CLASSICPLUS:16},Tooltips:{
   await page.goto(base+'/');await page.locator('[data-chart-item="13444"]').hover();await live.waitFor({state:'visible'});
   await checkStandalone();
   await page.keyboard.press('Escape');await live.waitFor({state:'hidden'});
-  const ingredient=page.locator('[data-chart-detail]:visible [data-material-id="13463"] a');
-  await ingredient.scrollIntoViewIfNeeded();
+  // Archived recipe material links must not appear in the active market.
+  assert.equal(await page.locator('[data-chart-detail]:visible [data-material-id]').count(),0);
+  const selectedItem=page.locator('[data-chart-detail]:visible .chart-selected-item a');
+  await selectedItem.scrollIntoViewIfNeeded();
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  await ingredient.hover();
+  await selectedItem.hover();
   await live.waitFor({state:'visible',timeout:12000});
-  assert.match(await frame.locator('#wowhead-content').innerText(),/Wowhead fixture 13463/);
+  assert.match(await frame.locator('#wowhead-content').innerText(),/Wowhead fixture 13444/);
   await checkStandalone();
   await page.keyboard.press('Escape');await live.waitFor({state:'hidden'});
   await page.setViewportSize({width:390,height:844});await page.goto(base+'/items?q=13444');
