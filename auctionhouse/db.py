@@ -8,6 +8,7 @@ from .statistics import aggregate,fingerprint,signal,change
 from .catalog import present_catalog
 from .crafting import quotes,comparison,recipe_signature
 from .item_visuals import safe_icon_url
+from .migrations import migrate
 
 UTC=timezone.utc
 
@@ -23,6 +24,7 @@ def initialize(s):
     with connect(s) as c:
         c.execute("SELECT pg_advisory_xact_lock(31874012)")
         c.execute((Path(__file__).parent/"schema.sql").read_text())
+        migrate(c)
         from .news import reconcile_news
         reconcile_news(c)
 

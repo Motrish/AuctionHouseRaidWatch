@@ -11,7 +11,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 def request(url, *, headers=None, data=None, limit=64*1024*1024, timeout=30):
-    values = {"User-Agent":"AuctionHouseRaidWatch/0.1 (operator-hosted market research)", "Accept-Encoding":"identity"}
+    values = {"User-Agent":"AuctionHouse/0.1 (operator-hosted market research)", "Accept-Encoding":"identity"}
     values.update(headers or {})
     req = Request(url, headers=values, data=data)
     try:

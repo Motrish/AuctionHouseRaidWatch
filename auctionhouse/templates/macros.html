@@ -19,4 +19,5 @@
 {% macro freshness(shot,fresh) %}
 {% if not shot %}<div class="notice">Noch keine Marktdaten. Der Worker erfasst Daten, sobald die Blizzard-Zugangsdaten eingerichtet sind.</div>
 {% elif not fresh %}<div class="notice">Letzte Marktbeobachtung {{shot.observed_at|utc}}. Keine aktuellen Kaufsignale aufgrund fehlender neuer Daten.</div>{% endif %}
+{% if shot and shot.coverage|default("tracked_catalog") == "tracked_catalog" %}<div class="notice">Begrenzte Katalogabdeckung: Diese Beobachtung enthält nur den bisherigen überwachten Gegenstandskatalog, nicht das vollständige Auktionshaus.</div>{% endif %}
 {% endmacro %}

@@ -31,6 +31,10 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q auctionhouse
       - run: python -m unittest discover -s tests -v
+      - name: PostgreSQL 17 upgrade and restore regression
+        env:
+          AH_CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: PYTHONPATH=. python tests/verify_upgrade_restore.py
       - run: node --check auctionhouse/static/app.js && node --check auctionhouse/static/wowhead_frame.js && node --check auctionhouse/static/wowhead_config.js
       - run: |
           cp .env.example .env

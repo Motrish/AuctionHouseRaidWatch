@@ -31,7 +31,7 @@ def main():
             parser.exit(2,"KI nicht konfiguriert: "+s.ai_issue+"\n")
         initialize(s)
         try:
-            answer=ask(s,'Gib genau ein JSON-Objekt mit der Eigenschaft ok=true zurück.',{"test":"raidwatch"})
+            answer=ask(s,'Gib genau ein JSON-Objekt mit der Eigenschaft ok=true zurück.',{"test":"auctionhouse"})
             if answer.get("ok") is not True:
                 raise TransportError("KI-Verbindungstest: erwartetes JSON fehlt")
         except TransportError as exc:
