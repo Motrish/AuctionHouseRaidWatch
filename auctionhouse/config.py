@@ -1,6 +1,7 @@
 """Environment-backed settings. Secrets never enter client-side configuration."""
 from dataclasses import dataclass, field
 import os
+import re
 from urllib.parse import urlsplit
 
 def integer(name, default, minimum, maximum):
@@ -29,6 +30,7 @@ class Settings:
     news_enabled: bool
     item_locale: str = "de_DE"
     wowhead_tooltips: bool = True
+    operator_token: str = field(default="", repr=False)
 
     @property
     def market(self):
@@ -81,10 +83,13 @@ def load():
     item_locale=os.getenv("WOW_ITEM_LOCALE","de_DE")
     if item_locale not in {"de_DE","en_GB"}:
         raise ValueError("WOW_ITEM_LOCALE must be de_DE or en_GB")
+    operator_token = os.getenv("AH_OPERATOR_TOKEN", "")
+    if operator_token and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", operator_token):
+        raise ValueError("AH_OPERATOR_TOKEN must be a random URL-safe token of 32–128 characters")
     return Settings(database_url, region, ruleset, house,
                     faction, origin, integer("AH_POLL_INTERVAL_MINUTES",15,5,1440),
                     integer("AI_ANALYSIS_INTERVAL_MINUTES",30,10,1440), integer("NEWS_POLL_INTERVAL_MINUTES",15,10,1440),
                     provider, os.getenv("AI_MODEL","").strip(), os.getenv(keys[provider],"").strip() if keys[provider] else "",
                     os.getenv("BLIZZARD_CLIENT_ID",""), os.getenv("BLIZZARD_CLIENT_SECRET",""),
                     integer("AI_MAX_CALLS_PER_UTC_DAY",120,1,2000), os.getenv("NEWS_ENABLED","true").lower()=="true", item_locale,
-                    os.getenv("WOWHEAD_TOOLTIPS_ENABLED","true").lower()=="true")
+                    os.getenv("WOWHEAD_TOOLTIPS_ENABLED","true").lower()=="true", operator_token)
