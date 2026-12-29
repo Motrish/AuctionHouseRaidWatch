@@ -24,6 +24,9 @@ def main():
     client.add_argument("--captured-at",required=True)
     client.add_argument("--authorization-ref",required=True)
     client.add_argument("--build-key",help="Verified build+hotfix revision; omit if unknown")
+    diff=sub.add_parser("recipe-diff",help="Read-only diff of two staged recipe import runs")
+    diff.add_argument("current_run",type=int)
+    diff.add_argument("--previous-run",type=int)
     confirm=sub.add_parser("confirm-effective")
     confirm.add_argument("event_id",type=int)
     confirm.add_argument("utc_timestamp",help="Verified ISO 8601 timestamp with timezone")
@@ -46,6 +49,21 @@ def main():
         except (OSError,ValueError,TypeError,KeyError) as exc:
             parser.exit(2,f"Client candidate rejected: {exc}\n")
         print(json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True,allow_nan=False))
+        return
+    if args.command=="recipe-diff":
+        import json
+        from .recipe_store import staged_run
+        from .recipe_discovery import compare_runs
+        if args.current_run<=0 or (args.previous_run is not None and args.previous_run<=0):
+            parser.error("Run IDs must be positive")
+        with connect(load()) as c:
+            c.execute("SET TRANSACTION READ ONLY")
+            previous=staged_run(c,args.previous_run) if args.previous_run is not None else None
+            current=staged_run(c,args.current_run)
+            if current is None or (args.previous_run is not None and previous is None):
+                parser.error("Unknown staged recipe run")
+            report=compare_runs(previous,current)
+        print(json.dumps(report,indent=2,sort_keys=True))
         return
     if args.command=="recipe-stage":
         import json
