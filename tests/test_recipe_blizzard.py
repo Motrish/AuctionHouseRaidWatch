@@ -113,3 +113,17 @@ class BlizzardCaptureTests(unittest.TestCase):
                     {"id": 12, "reagents": [{"reagent": {"id": 1}, "quantity": True}]}):
             with self.assertRaises(ValueError):
                 recipe_record(bad, 12, "en_GB")
+
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_explicit_flat_profession_and_unknown_mechanics(self,_):
+        client=Client()
+        client.docs["/data/wow/profession/1"]={"id":1,"recipes":[{"id":345},{"id":999999}]}
+        client.docs["/data/wow/profession/2"]={"id":2}
+        client.docs["/data/wow/recipe/345"]["crafted_quantity"]={"value":2.0}
+        client.docs["/data/wow/recipe/999999"]["reagents"]=[{"reagent":{"id":8},"quantity":False}]
+        result=capture(client,approved=True,allow_partial=True)
+        self.assertEqual(result["incomplete_professions"],[2])
+        self.assertEqual(result["unknown_mechanics"],[999999])
+        self.assertEqual(result["records"][0]["crafted_quantity"]["minimum"],2)
+        self.assertIsNone(result["records"][0]["memberships"][0]["skill_tier_id"])
+        self.assertIsNone(result["records"][1]["reagents"])

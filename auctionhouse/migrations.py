@@ -184,6 +184,26 @@ MIGRATIONS = (
             missing integer NOT NULL DEFAULT 0, failures integer NOT NULL DEFAULT 0
         );
     """),
+    (6, "bounded_runtime_diagnostics", """
+        CREATE TABLE runtime_diagnostics (
+            id bigserial PRIMARY KEY,
+            recorded_at timestamptz NOT NULL DEFAULT now(),
+            market text NOT NULL CHECK(market='eu:2:111'),
+            component text NOT NULL CHECK(component IN ('market','recipes','metadata','worker')),
+            phase text NOT NULL CHECK(length(phase)<=40),
+            status text NOT NULL CHECK(status IN ('start','ok','error','progress','skip')),
+            reason text CHECK(length(reason)<=40),
+            http_status integer CHECK(http_status BETWEEN 100 AND 599),
+            count bigint CHECK(count>=0),
+            elapsed_ms bigint CHECK(elapsed_ms>=0),
+            retry_after_seconds integer CHECK(retry_after_seconds>=0)
+        );
+        CREATE INDEX runtime_diagnostics_recent ON runtime_diagnostics(market,id DESC);
+        -- Retry a prior unclassified schema failure once after adding diagnostics.
+        -- Do not accelerate rate-limited/transport failures.
+        UPDATE blizzard_recipe_state SET next_attempt=now()
+          WHERE status='error' AND detail='API schema or database rejected';
+    """),
 )
 
 

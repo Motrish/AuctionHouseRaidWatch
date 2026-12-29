@@ -34,17 +34,25 @@ def ref_id(value, label):
     return integer(value.get("id"), label)
 
 
+def exact_quantity(value,label):
+    if type(value) is float and value.is_integer() and 0<value<=2147483647:
+        value=int(value)
+    return integer(value,label)
+
+
 def output_quantity(doc):
     if doc is None:
         return None
     if not isinstance(doc, dict):
         raise ValueError("Invalid crafted quantity")
     if set(doc) == {"value"}:
-        amount = integer(doc["value"], "crafted quantity")
+        amount = exact_quantity(doc["value"], "crafted quantity")
         return {"minimum": amount, "maximum": amount}
     if set(doc) == {"minimum", "maximum"}:
-        low = integer(doc["minimum"], "minimum crafted quantity")
-        high = integer(doc["maximum"], "maximum crafted quantity", minimum=low)
+        low = exact_quantity(doc["minimum"], "minimum crafted quantity")
+        high = exact_quantity(doc["maximum"], "maximum crafted quantity")
+        if high<low:
+            raise ValueError("Invalid maximum crafted quantity")
         return {"minimum": low, "maximum": high}
     # Unrecognized representation must never become an assumed yield of 1.
     return None
@@ -55,10 +63,10 @@ def recipe_record(doc, ident, locale):
         raise ValueError("Unexpected recipe identity")
     outputs = {}
     for field in ("crafted_item", "alliance_crafted_item", "horde_crafted_item"):
-        if field in doc:
+        if field in doc and doc[field] is not None:
             outputs[field] = ref_id(doc[field], field)
     reagents = None
-    if "reagents" in doc:
+    if "reagents" in doc and doc["reagents"] is not None:
         if not isinstance(doc["reagents"], list):
             raise ValueError("Invalid reagent list")
         reagents = []
@@ -71,11 +79,11 @@ def recipe_record(doc, ident, locale):
                 raise ValueError("Duplicate reagent")
             seen.add(item_id)
             reagents.append({"item_id": item_id,
-                             "quantity": integer(row.get("quantity"), "reagent quantity")})
+                             "quantity": exact_quantity(row.get("quantity"), "reagent quantity")})
         reagents.sort(key=lambda r: r["item_id"])
     return {
         "blizzard_recipe_id": ident,
-        "spell_id": ref_id(doc["spell"], "spell") if "spell" in doc else None,
+        "spell_id": ref_id(doc["spell"], "spell") if doc.get("spell") is not None else None,
         "name": name(doc.get("name"), locale),
         "outputs": outputs,
         "crafted_quantity": output_quantity(doc.get("crafted_quantity")),
@@ -87,7 +95,7 @@ def recipe_record(doc, ident, locale):
     }
 
 
-def capture(client, *, approved=False, locale="en_GB", request_budget=5000, interval=0.25):
+def capture(client, *, approved=False, locale="en_GB", request_budget=5000, interval=0.25, observer=None, allow_partial=False):
     """Enumerate official index, profession, skill-tier, recipe GETs.
 
     Fail the entire capture on transport/identity/schema/budget failure; no
@@ -103,14 +111,24 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
     if type(interval) not in (int, float) or not 0.25 <= interval <= 10:
         raise ValueError("Request interval must be between 0.25 and 10 seconds")
     requested = []
+    last_phase="index"
     started = datetime.now(timezone.utc).isoformat()
 
     def get(path, ident=None):
+        nonlocal last_phase
         if len(requested) >= request_budget:
             raise ValueError("Request budget exhausted; no complete export")
         if requested:
             time.sleep(interval)
-        doc, _ = client.get(path, namespace="static", locale=locale)
+        phase=("index" if path.endswith("/profession/index") else "skill-tier" if "/skill-tier/" in path
+               else "recipe" if "/recipe/" in path else "profession")
+        last_phase=phase
+        try:
+            doc, _ = client.get(path, namespace="static", locale=locale)
+        except TransportError as exc:
+            if observer:
+                observer(phase,"error",exc,len(requested))
+            raise
         if not isinstance(doc, dict):
             raise ValueError("Expected API JSON object")
         if ident is not None and (type(doc.get("id")) is not int or doc["id"] != ident):
@@ -119,52 +137,91 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         if not isinstance(links, dict) or "next" in links or "next" in doc or "next_page" in doc:
             raise ValueError("Unverified paginated API response")
         requested.append(path)
+        if observer and (phase=="index" or len(requested)%100==0):
+            observer(phase,"progress",None,len(requested))
         return doc
 
-    root = get("/data/wow/profession/index")
-    professions = ids_from(root.get("professions"), "profession")
-    if not professions:
-        raise ValueError("Empty profession index; no complete export")
-    inventory = []
-    memberships = {}
-    for pid in professions:
-        profession = get(f"/data/wow/profession/{pid}", pid)
-        tiers = ids_from(profession.get("skill_tiers"), "skill tier")
-        entry = {"profession_id": pid, "name": name(profession.get("name"), locale), "tiers": []}
-        for tid in tiers:
-            tier = get(f"/data/wow/profession/{pid}/skill-tier/{tid}", tid)
-            categories = tier.get("categories")
-            if not isinstance(categories, list) or not all(isinstance(c, dict) for c in categories):
-                raise ValueError("Unexpected category list")
-            tier_entry = {"skill_tier_id": tid, "name": name(tier.get("name"), locale), "categories": []}
-            for cat in categories:
-                ids = ids_from(cat.get("recipes"), "recipe")
-                label = name(cat.get("name"), locale)
-                tier_entry["categories"].append({"name": label, "recipe_ids": ids})
-                for rid in ids:
-                    memberships.setdefault(rid, []).append({"profession_id": pid, "skill_tier_id": tid,
-                                                            "category": label})
-            entry["tiers"].append(tier_entry)
-        inventory.append(entry)
-    if not memberships:
-        raise ValueError("No API recipes found; no complete export")
-    if len(requested) + len(memberships) > request_budget:
-        raise ValueError("Request budget cannot cover discovered inventory")
-    records = []
-    for rid in sorted(memberships):
-        record = recipe_record(get(f"/data/wow/recipe/{rid}", rid), rid, locale)
-        record["memberships"] = memberships[rid]
-        records.append(record)
-    result = {"schema_version": 1, "source": SOURCE, "namespace": NAMESPACE,
-              "locale": locale, "started_at": started,
-              "finished_at": datetime.now(timezone.utc).isoformat(),
-              "request_count": len(requested), "inventory_enumerated": True,
-              "game_completeness_verified": False, "build": None,
-              "publication_authorized": False, "inventory": inventory, "records": records}
-    result["content_sha256"] = hashlib.sha256(json.dumps(
-        {"inventory": inventory, "records": records, "namespace": NAMESPACE, "locale": locale},
-        sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
-    return result
+    try:
+        root = get("/data/wow/profession/index")
+        professions = ids_from(root.get("professions"), "profession")
+        if not professions:
+            raise ValueError("Empty profession index; no complete export")
+        inventory = []
+        memberships = {}
+        incomplete_professions=[]
+        unknown_mechanics=[]
+        for pid in professions:
+            profession = get(f"/data/wow/profession/{pid}", pid)
+            entry = {"profession_id": pid, "name": name(profession.get("name"), locale), "tiers": []}
+            if isinstance(profession.get("skill_tiers"),list):
+                tiers=ids_from(profession["skill_tiers"],"skill tier")
+                scope=[(tid,get(f"/data/wow/profession/{pid}/skill-tier/{tid}",tid)) for tid in tiers]
+            elif allow_partial and ("recipes" in profession or "categories" in profession):
+                # Some API layouts expose an explicit recipe inventory directly on
+                # a profession, without a tier. Preserve that fact, not a fake ID.
+                scope=[(None,profession)]
+            elif allow_partial:
+                incomplete_professions.append(pid)
+                if observer: observer("profession","error",ValueError("Missing profession inventory"),len(requested))
+                scope=[]
+            else:
+                raise ValueError("Unexpected skill tier list")
+            for tid,tier in scope:
+                last_phase="skill-tier" if tid is not None else "profession"
+                categories=tier.get("categories")
+                if allow_partial and categories is None and isinstance(tier.get("recipes"),list):
+                    categories=[{"name":tier.get("name"),"recipes":tier["recipes"]}]
+                if not isinstance(categories,list) or not all(isinstance(c,dict) for c in categories):
+                    if allow_partial:
+                        if pid not in incomplete_professions: incomplete_professions.append(pid)
+                        if observer: observer(last_phase,"error",ValueError("Unexpected category list"),len(requested))
+                        continue
+                    raise ValueError("Unexpected category list")
+                tier_entry={"skill_tier_id":tid,"name":name(tier.get("name"),locale),"categories":[]}
+                for cat in categories:
+                    ids=ids_from(cat.get("recipes"),"recipe")
+                    label=name(cat.get("name"),locale)
+                    tier_entry["categories"].append({"name":label,"recipe_ids":ids})
+                    for rid in ids:
+                        memberships.setdefault(rid,[]).append({"profession_id":pid,"skill_tier_id":tid,"category":label})
+                entry["tiers"].append(tier_entry)
+            inventory.append(entry)
+        if not memberships:
+            raise ValueError("No API recipes found; no complete export")
+        if len(requested)+len(memberships)>request_budget:
+            raise ValueError("Request budget cannot cover discovered inventory")
+        records=[]
+        for rid in sorted(memberships):
+            doc=get(f"/data/wow/recipe/{rid}",rid)
+            try:
+                record=recipe_record(doc,rid,locale)
+            except ValueError:
+                if not allow_partial: raise
+                # A verified resource identity is still an API recipe. Unknown
+                # mechanics must not be used by the calculator.
+                record={"blizzard_recipe_id":rid,"spell_id":None,
+                        "name":name(doc.get("name"),locale),"outputs":{},
+                        "crafted_quantity":None,"reagents":None,"unmapped_fields":[],
+                        "mechanics_issue":True}
+                unknown_mechanics.append(rid)
+                if observer and len(unknown_mechanics)<=5:
+                    observer("recipe","error",ValueError("Recipe mechanics unknown"),len(requested))
+            record["memberships"]=memberships[rid]
+            records.append(record)
+        result={"schema_version":1,"source":SOURCE,"namespace":NAMESPACE,"locale":locale,
+                "started_at":started,"finished_at":datetime.now(timezone.utc).isoformat(),
+                "request_count":len(requested),"inventory_enumerated":True,"game_completeness_verified":False,
+                "build":None,"publication_authorized":False,"inventory":inventory,"records":records,
+                "incomplete_professions":incomplete_professions,"unknown_mechanics":unknown_mechanics}
+        result["content_sha256"]=hashlib.sha256(json.dumps(
+            {"inventory":inventory,"records":records,"namespace":NAMESPACE,"locale":locale,
+             "incomplete_professions":incomplete_professions,"unknown_mechanics":unknown_mechanics},
+            sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+        return result
+    except (ValueError,TypeError,KeyError) as exc:
+        if observer:
+            observer(last_phase,"error",exc,len(requested))
+        raise
 
 
 def main():
