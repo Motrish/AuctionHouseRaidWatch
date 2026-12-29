@@ -25,7 +25,7 @@ def stage_recipe_bundle(settings, documents, *, approved=False):
     if approved is not True:
         raise PermissionError('Explicit recipe staging approval required')
     report = reconcile(documents)
-    bundle_hash = digest({'format':1, 'source_hashes':{source:coverage.get('manifest_hash')
+    bundle_hash = digest({'format':2, 'source_hashes':{source:coverage.get('manifest_hash')
                  for source,coverage in report['coverage'].items()}})
     counts = report['counts']
     with connect(settings) as conn:
