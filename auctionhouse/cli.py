@@ -14,10 +14,21 @@ def main():
     sub.add_parser("init")
     sub.add_parser("ai-status",help="Show non-secret KI configuration")
     sub.add_parser("ai-test",help="Perform one quota-accounted KI API test")
+    recipes=sub.add_parser("recipe-audit",help="Validate and compare authorized local Forever recipe exports (read-only)")
+    recipes.add_argument("exports",nargs="+",help="Local JSON manifests; not URLs")
     confirm=sub.add_parser("confirm-effective")
     confirm.add_argument("event_id",type=int)
     confirm.add_argument("utc_timestamp",help="Verified ISO 8601 timestamp with timezone")
     args=parser.parse_args()
+    if args.command=="recipe-audit":
+        import json
+        from .recipe_import import read_manifest, reconcile
+        try:
+            report=reconcile([read_manifest(path) for path in args.exports])
+        except (OSError, ValueError, TypeError) as exc:
+            parser.exit(2,f"Recipe audit rejected: {exc}\n")
+        print(json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True,allow_nan=False))
+        return
     s=load()
     if args.command=="init":
         initialize(s)
