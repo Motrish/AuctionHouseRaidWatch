@@ -5,6 +5,7 @@ from hashlib import sha256
 from .db import connect
 from .full_capture import MARKET, check_scope
 from .full_market import full_market_fingerprint
+from .statistics import Offer, summarize as item_stats
 
 @dataclass(frozen=True)
 class StoreResult:
@@ -65,7 +66,8 @@ def persist(c, capture):
             return StoreResult("older", prior["observation_id"])
         if any(new == old and d != od for new, old, d, od in zip(stamps, old_stamps, digests, old_digests)):
             raise ValueError("Conflicting listing payload at the same route source timestamp")
-        if digests == old_digests:
+        has_items=c.execute("SELECT EXISTS(SELECT 1 FROM full_market_item_history WHERE observation_id=%s) AS yes", (prior["observation_id"],)).fetchone()["yes"]
+        if digests == old_digests and (has_items or not prior["item_count"]):
             c.execute("""UPDATE full_market_state SET regular_source_at=%s,commodity_source_at=%s,
                 regular_fetched_at=%s,commodity_fetched_at=%s,checked_at=%s
                 WHERE market=%s""", (*stamps,capture.regular.fetched_at,capture.commodities.fetched_at,
@@ -79,6 +81,22 @@ def persist(c, capture):
         (MARKET,capture.observed_at,*stamps,capture.regular.fetched_at,capture.commodities.fetched_at,
          *digests,len(capture.offers),len({o.item_id for o in capture.offers}),len(summaries))).fetchone()["id"]
     # COPY batches without expansion by quantity; numeric quantities preserve exact copper/stack totals.
+    groups=defaultdict(list)
+    bids=defaultdict(int)
+    for o in capture.offers:
+        if o.bid_only:
+            bids[o.item_id]+=1
+            groups.setdefault(o.item_id,[])
+        else:
+            groups[o.item_id].append(Offer(o.item_id,o.auction_id,o.quantity,o.effective_unit_price,o.route))
+    with c.cursor() as cur:
+        cur.executemany("INSERT INTO market_items(item_id) VALUES(%s) ON CONFLICT DO NOTHING", [(i,) for i in groups])
+        with cur.copy("""COPY full_market_item_history(observation_id,item_id,units,listings,bid_only_listings,
+            minimum,market,maximum,p10,p90,cheap_units,depth20) FROM STDIN""") as cp:
+            for i, offers in groups.items():
+                stat=item_stats(offers)
+                cp.write_row((sid,i,stat["units"],stat["listings"]+bids[i],bids[i],
+                              *(stat[k] for k in ("minimum","market","maximum","p10","p90","cheap_units","depth20"))))
     with c.cursor() as cur:
         with cur.copy("""COPY full_market_variant_history
             (observation_id,item_id,variant_key,variant,listing_count,buyable_listings,buyable_units,bid_only_listings,

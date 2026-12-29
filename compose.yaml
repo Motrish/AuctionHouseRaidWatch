@@ -51,6 +51,10 @@ services:
     <<: *app
     command: ["python","-m","auctionhouse.worker"]
     stop_grace_period: 90s
+  recipe-worker:
+    <<: *app
+    command: ["python","-m","auctionhouse.recipe_sync"]
+    stop_grace_period: 30s
 networks:
   app:
   database:

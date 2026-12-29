@@ -124,3 +124,66 @@ function positionTooltip(){
 }
 document.querySelectorAll("[data-item-tooltip]").forEach(el=>{el.addEventListener("pointerenter",e=>{if(e.pointerType!=="touch")showTooltip(el);});el.addEventListener("pointerleave",()=>{if(document.activeElement!==el&&tooltipTarget===el)hideTooltip();});el.addEventListener("focus",()=>showTooltip(el));el.addEventListener("blur",()=>{if(tooltipTarget===el)hideTooltip();});});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});window.addEventListener("scroll",hideTooltip,true);window.addEventListener("resize",positionTooltip);
+
+// Browser-local watchlist; no account, cookies, external delivery or server writes.
+(() => {
+  const key="auctionhouse.watchlist.v2";
+  const load=()=>{try{const x=JSON.parse(localStorage.getItem(key)||"[]");return Array.isArray(x)?x.filter(r=>Number.isSafeInteger(r.id)&&r.id>0).slice(0,60):[]}catch{return []}};
+  const save=rows=>{try{localStorage.setItem(key,JSON.stringify(rows));return true}catch{return false}};
+  const identity=(id,variant)=>id+":"+(variant||"");
+  document.querySelectorAll("[data-watch-item]").forEach(button=>{
+    const id=Number(button.dataset.watchItem),name=button.dataset.watchName||"Item #"+id,variant=button.dataset.watchVariant||"";
+    const update=()=>{const found=load().some(r=>identity(r.id,r.variant)===identity(id,variant));button.textContent=found?"★ Beobachtet":"☆ Beobachten";button.setAttribute("aria-pressed",String(found));};
+    update();
+    button.addEventListener("click",()=>{
+      let rows=load(),index=rows.findIndex(r=>identity(r.id,r.variant)===identity(id,variant));
+      if(index>=0)rows.splice(index,1);
+      else if(rows.length<60)rows.push({id,name,variant,limit:null,lastAlert:null});
+      else{button.textContent="Liste voll (60)";return;}
+      if(save(rows))update();else button.textContent="Lokaler Speicher nicht verfügbar";
+    });
+  });
+  const body=document.querySelector("#watch-rows"),status=document.querySelector("#watch-status");
+  if(!body||!status)return;
+  const money=n=>n===null||n===undefined?"—":Math.floor(n/10000)+"g "+String(Math.floor(n/100)%100).padStart(2,"0")+"s "+String(n%100).padStart(2,"0")+"c";
+  let running=false;
+  async function render(){
+    if(running)return;running=true;
+    const rows=load();
+    body.replaceChildren();
+    if(!rows.length){status.textContent="Noch keine Gegenstände beobachtet.";running=false;return;}
+    status.textContent="Marktdaten werden geladen …";
+    let payload;
+    try{
+      const response=await fetch("/api/v2/watchlist?ids="+encodeURIComponent([...new Set(rows.map(r=>r.id))].join(",")),{cache:"no-store"});
+      if(!response.ok)throw Error("HTTP");
+      payload=await response.json();
+    }catch{payload={items:[],fresh:false,snapshot_id:null}}
+    const byId=new Map(payload.items.map(r=>[r.item_id,r]));
+    const add=(tr,text)=>{const td=document.createElement("td");td.textContent=text;tr.append(td);return td;};
+    let alerts=0,changed=false;
+    for(const row of rows){
+      const tr=document.createElement("tr"),first=add(tr,""),link=document.createElement("a");
+      link.href="/items/"+row.id+(row.variant?"?variant="+encodeURIComponent(row.variant):"");
+      const data=byId.get(row.id);
+      link.textContent=(data?.name_de||data?.name_en||row.name||"Item #"+row.id)+(row.variant?" · Variante":"");first.append(link);
+      const variant=row.variant?data?.variants?.find(v=>v.variant_key===row.variant):null;
+      const price=row.variant?variant?.minimum_unit_price:data?.minimum;
+      const units=row.variant?variant?.buyable_units:data?.units;
+      add(tr,money(price));add(tr,String(units??"—"));
+      const input=document.createElement("input");input.type="number";input.min="1";input.max="1000000000000000";input.value=row.limit??"";input.setAttribute("aria-label","Preisgrenze für "+row.name);
+      input.addEventListener("change",()=>{const value=Number(input.value),all=load();const target=all.find(r=>identity(r.id,r.variant)===identity(row.id,row.variant));if(target){target.limit=input.value&&Number.isSafeInteger(value)&&value>0?value:null;target.lastAlert=null;save(all);}render();});
+      add(tr,"").append(input);
+      const qualifying=payload.fresh&&price!=null&&units>0&&row.limit!=null&&price<=row.limit&&payload.snapshot_id!=null;
+      const state=add(tr,!payload.fresh?"Veraltet / ausstehend":price==null?"Kein Sofortkauf":qualifying?"Preisgrenze erreicht":"Beobachtung aktiv");
+      if(qualifying){state.className="positive";if(row.lastAlert!==payload.snapshot_id){row.lastAlert=payload.snapshot_id;changed=true;alerts++;}}
+      const remove=document.createElement("button");remove.type="button";remove.className="ghost";remove.textContent="Entfernen";remove.addEventListener("click",()=>{save(load().filter(r=>identity(r.id,r.variant)!==identity(row.id,row.variant)));render();});
+      add(tr,"").append(remove);body.append(tr);
+    }
+    if(changed)save(rows);
+    status.textContent=alerts?alerts+" neue Preisalarme.":payload.fresh?"Aktueller Blizzard-Snapshot.":"Keine frischen Daten: Preisalarme ausgesetzt.";
+    running=false;
+  }
+  document.querySelector("#watch-refresh")?.addEventListener("click",render);
+  render();setInterval(render,60000);
+})();

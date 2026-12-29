@@ -1,0 +1,172 @@
+"""Conservative bounded buy/craft planner using exact stacks and one market observation."""
+from copy import deepcopy
+from math import ceil
+from .market_read import fresh
+
+MAX_ITEMS=80
+MAX_OFFERS=250
+MAX_NODES=300
+MAX_DEPTH=5
+
+def product(recipe):
+    outputs=recipe["outputs"]
+    return outputs.get("alliance_crafted_item") or outputs.get("crafted_item")
+
+
+def yield_min(recipe):
+    qty=recipe.get("crafted_quantity")
+    return qty["minimum"] if qty else None
+
+
+def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=500, price=None, is_fresh=False):
+    if type(quantity) is not int or not 1<=quantity<=10000 or mode not in {"buy","best"} or not 0<=fee_bps<=10000:
+        raise ValueError("Invalid craft request")
+    visits=[0]
+    cache={}
+    def inventory(item):
+        if item not in cache:
+            if len(cache)>=MAX_ITEMS:
+                raise ValueError("Material graph exceeds bound")
+            cache[item]=lookup(item)
+        return deepcopy(cache[item])
+    def purchase(item, amount, state):
+        rem=amount
+        stock=state["stock"].get(item,0)
+        use=min(rem,stock)
+        rem-=use
+        state["stock"][item]=stock-use
+        cost=0
+        bought=0
+        if rem:
+            rows=state["book"].setdefault(item,inventory(item))
+            for o in rows:
+                if not rem:
+                    break
+                available=o["quantity"]
+                if not available:
+                    continue
+                take=min(rem,available) if o["route"]=="commodity" else available
+                amount_paid=take*o["unit_price"] if o["route"]=="commodity" else o["buyout_total"]
+                o["quantity"]-=take
+                cost+=amount_paid
+                bought+=take
+                consumed=min(rem,take)
+                rem-=consumed
+                state["stock"][item]+=take-consumed
+            if bought:
+                line=state["purchases"].setdefault(item,{"item_id":item,"quantity":0,"cost":0})
+                line["quantity"]+=bought
+                line["cost"]+=cost
+        if rem:
+            return None
+        return {"item_id":item,"quantity":amount,"method":"buy","cost":cost,"children":[]}
+
+    def craft(r, amount, state, ancestors, level):
+        qty=yield_min(r)
+        output=product(r)
+        if not qty or not r.get("reagents") or not output or output in ancestors or level>MAX_DEPTH:
+            return None
+        batches=ceil(amount/qty)
+        if batches>10000:
+            return None
+        children=[]
+        for reagent in r["reagents"]:
+            required=reagent["quantity"]*batches
+            if required>1000000:
+                return None
+            child=fulfill(reagent["item_id"],required,state,ancestors|{output},level+1)
+            if child is None:
+                return None
+            children.append(child)
+        state["stock"][output]=state["stock"].get(output,0)+batches*qty-amount
+        return {"item_id":output,"recipe_id":r["blizzard_recipe_id"],"quantity":amount,
+                "produced":batches*qty,"batches":batches,"method":"craft","children":children,
+                "cost":sum(c["cost"] for c in children)}
+
+    def fulfill(item, amount, state, ancestors, level):
+        visits[0]+=1
+        if visits[0]>MAX_NODES:
+            raise ValueError("Material calculation exceeds bound")
+        if amount<=0:
+            return None
+        options=[]
+        direct=deepcopy(state)
+        node=purchase(item,amount,direct)
+        if node is not None:
+            options.append((node,direct))
+        if mode=="best" and level<=MAX_DEPTH and item not in ancestors:
+            for r in alternatives.get(item,[])[:5]:
+                trial=deepcopy(state)
+                # Reuse both overbought and previously crafted material first.
+                use=min(amount,trial["stock"].get(item,0))
+                trial["stock"][item]=trial["stock"].get(item,0)-use
+                if use==amount:
+                    candidate={"item_id":item,"quantity":amount,"method":"stock","cost":0,"children":[]}
+                else:
+                    candidate=craft(r,amount-use,trial,ancestors,level)
+                    if candidate:
+                        candidate["quantity"]=amount
+                if candidate is not None:
+                    options.append((candidate,trial))
+        if not options:
+            return None
+        node,chosen=min(options,key=lambda x:x[0]["cost"])
+        state.update(chosen)
+        return node
+
+    state={"stock":{},"book":{},"purchases":{}}
+    node=craft(recipe,quantity,state,set(),0)
+    if node is None:
+        return {"complete":False,"reason":"Unbekannte Rezeptmechanik oder nicht genügend Angebote innerhalb des Rechenlimits"}
+    cost=node["cost"]
+    units=node["produced"]
+    gross=price*units if price is not None and is_fresh else None
+    net=gross*(10000-fee_bps)//10000 if gross is not None else None
+    return {"complete":True,"tree":node,"purchases":list(state["purchases"].values()),
+            "surplus":{i:q for i,q in state["stock"].items() if q},"cost":cost,"produced":units,
+            "unit_cost":(cost+units-1)//units,"gross":gross,"net":net,"profit":net-cost if net is not None else None,
+            "fee_bps":fee_bps,"break_even":(cost*10000+(10000-fee_bps)*units-1)//((10000-fee_bps)*units) if fee_bps<10000 else None,
+            "roi":round((net-cost)/cost*100,2) if net is not None and cost else None,
+            "margin":round((net-cost)/net*100,2) if net else None,"fresh":is_fresh}
+
+
+def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum"):
+    if not shot:
+        return {"complete":False,"reason":"Kein vollständiger Marktsnapshot verfügbar"}
+    # One repeatable-read transaction should be held by the HTTP caller. No upstream calls.
+    sid=shot["observation_id"]
+    def lookup(item):
+        return c.execute("""SELECT route,quantity,unit_price,buyout_total FROM full_market_offers
+          WHERE observation_id=%s AND item_id=%s AND buyout_total IS NOT NULL
+            AND variant_key IN (SELECT variant_key FROM full_market_variant_history WHERE observation_id=%s AND item_id=%s AND variant='{}')
+          ORDER BY ceil(buyout_total::numeric/quantity),auction_id LIMIT %s""",(sid,item,sid,item,MAX_OFFERS)).fetchall()
+    # Restrict alternative expansion to a bounded reachable graph.
+    alternatives={}
+    frontier={r["item_id"] for r in recipe.get("reagents") or []}
+    seen=set()
+    if mode=="best":
+        for _ in range(MAX_DEPTH):
+            frontier-=seen
+            if not frontier:
+                break
+            if len(seen|frontier)>MAX_ITEMS:
+                return {"complete":False,"reason":"Materialgraph zu groß"}
+            seen|=frontier
+            rows=c.execute("""SELECT definition FROM blizzard_recipe_records WHERE run_id=%s AND output_ids && %s::integer[]
+                    ORDER BY recipe_id LIMIT 501""",(run_id,list(frontier))).fetchall()
+            if len(rows)>500:
+                return {"complete":False,"reason":"Zu viele Rezeptvarianten"}
+            frontier=set()
+            for row in rows:
+                r=row["definition"]; item=product(r)
+                if item in seen:
+                    alternatives.setdefault(item,[]).append(r)
+                    frontier.update(m["item_id"] for m in r.get("reagents") or [])
+    output=product(recipe)
+    row=c.execute("SELECT minimum,market FROM full_market_item_history WHERE observation_id=%s AND item_id=%s",(sid,output)).fetchone() if output else None
+    price=row.get(basis) if row else None
+    try:
+        return {**plan_recipe(recipe,quantity,lookup,alternatives,mode=mode,fee_bps=fee_bps,price=price,is_fresh=fresh(shot)),
+                "observation_id":sid,"recipe_run_id":run_id,"basis":basis}
+    except ValueError as exc:
+        return {"complete":False,"reason":str(exc)}

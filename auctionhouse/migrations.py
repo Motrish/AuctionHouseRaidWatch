@@ -135,6 +135,55 @@ MIGRATIONS = (
             PRIMARY KEY(run_id,spell_id)
         );
     """),
+    (5, "live_market_and_blizzard_recipe_catalog", """
+        CREATE TABLE market_items (
+            item_id integer PRIMARY KEY CHECK(item_id>0),
+            first_seen timestamptz NOT NULL DEFAULT now(),
+            name_de text, name_en text,
+            category text, subclass text, quality text, item_level integer,
+            binding text, icon_url text, tooltip jsonb,
+            last_attempt timestamptz, last_success timestamptz,
+            status text NOT NULL DEFAULT 'pending'
+        );
+        CREATE INDEX market_items_names_de ON market_items(lower(name_de));
+        CREATE INDEX market_items_names_en ON market_items(lower(name_en));
+        CREATE INDEX market_items_retry ON market_items(last_attempt NULLS FIRST,item_id);
+        CREATE TABLE full_market_item_history (
+            observation_id bigint NOT NULL REFERENCES full_market_observations(id) ON DELETE CASCADE,
+            item_id integer NOT NULL REFERENCES market_items(item_id),
+            units numeric(30,0) NOT NULL, listings bigint NOT NULL,
+            bid_only_listings bigint NOT NULL, minimum bigint, market bigint, maximum bigint,
+            p10 bigint, p90 bigint, cheap_units numeric(30,0) NOT NULL, depth20 bigint,
+            PRIMARY KEY(observation_id,item_id)
+        );
+        CREATE INDEX full_market_item_time ON full_market_item_history(item_id,observation_id);
+        CREATE TABLE blizzard_recipe_runs (
+            id bigserial PRIMARY KEY, digest text NOT NULL UNIQUE CHECK(length(digest)=64),
+            captured_at timestamptz NOT NULL, locale text NOT NULL,
+            inventory jsonb NOT NULL, recipe_count integer NOT NULL CHECK(recipe_count>0),
+            requests integer NOT NULL CHECK(requests>0)
+        );
+        CREATE TABLE blizzard_recipe_records (
+            run_id bigint NOT NULL REFERENCES blizzard_recipe_runs(id),
+            recipe_id integer NOT NULL CHECK(recipe_id>0),
+            definition jsonb NOT NULL, digest text NOT NULL CHECK(length(digest)=64),
+            profession_ids integer[] NOT NULL, item_ids integer[] NOT NULL, output_ids integer[] NOT NULL,
+            PRIMARY KEY(run_id,recipe_id)
+        );
+        CREATE INDEX blizzard_recipe_prof ON blizzard_recipe_records USING gin(profession_ids);
+        CREATE INDEX blizzard_recipe_items ON blizzard_recipe_records USING gin(item_ids);
+        CREATE INDEX blizzard_recipe_outputs ON blizzard_recipe_records USING gin(output_ids);
+        CREATE TABLE blizzard_recipe_state (
+            singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+            run_id bigint REFERENCES blizzard_recipe_runs(id),
+            last_started timestamptz, last_success timestamptz,
+            daily_slot timestamptz, weekly_slot timestamptz,
+            next_attempt timestamptz NOT NULL DEFAULT now(),
+            status text NOT NULL, detail text NOT NULL,
+            added integer NOT NULL DEFAULT 0, changed integer NOT NULL DEFAULT 0,
+            missing integer NOT NULL DEFAULT 0, failures integer NOT NULL DEFAULT 0
+        );
+    """),
 )
 
 

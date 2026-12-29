@@ -7,6 +7,7 @@ from .config import load
 from .catalog import load_catalog
 from .db import (connect,initialize,save_snapshot,due,record_task,overview,latest,analysis_exists,store_analysis,now,timing_profile)
 from .blizzard import Blizzard
+from .market_runtime import capture_runtime, refresh_market_metadata
 from .ai import market_report
 from .news import forum_posts,hotfix_post,reconcile_news
 from .events import process_news,process_checks
@@ -200,7 +201,11 @@ def run():
                 while True:
                     lock.execute("SELECT 1")
                     lock.commit()
-                    supervised(s,"capture",s.poll_minutes,lambda:capture(s,blizzard,catalog))
+                    if s.full_market_enabled and s.blizzard_id and s.blizzard_secret:
+                        supervised(s,"capture",s.poll_minutes,lambda:capture_runtime(s,blizzard,catalog))
+                        supervised(s,"market_metadata",2,lambda:refresh_market_metadata(s,blizzard))
+                    else:
+                        supervised(s,"capture",s.poll_minutes,lambda:capture(s,blizzard,catalog))
                     supervised(s,"market_ai",s.ai_minutes,lambda:report(s,catalog))
                     supervised(s,"news",s.news_minutes,lambda:collect_news(s))
                     supervised(s,"event_classification",5,lambda:process_news(s,catalog))

@@ -1,3 +1,19 @@
+# AuctionHouse 2.0 – Release Candidate 1
+
+**Stand: 30.12.2026.** Eigenständiges WoW-Forever-Auktionshaus, EU PvE Allianz. Live-Daten ausschließlich direkt aus Blizzard; kein UmbralMarket-Datenfeed.
+
+## Betrieb und Upgrade
+
+Bestehende .env und PostgreSQL-Volumes unverändert behalten. `docker compose up -d --build` erstellt Web, Marktworker und separaten Rezeptworker. Migration 5 ist additiv; bisherige historische Tabellen bleiben erhalten. Vor einem Downgrade muss der ältere Code die neue Migration kennen oder eine separat gesicherte Datenbank wiederhergestellt werden. **Kein** unkontrolliertes Löschen eines Volumes. Die vorhandenen Blizzard-Zugangsdaten werden serverseitig wiederverwendet.
+
+- `AH_FULL_MARKET_ENABLED=true` (Standard): vollständige EU-PvE-Allianz-Aufnahme mit beiden Routen und validiertem Index, bestehender Polling-Takt.
+- `AH_RECIPES_ENABLED=true` (Standard): dedizierter Worker, initialer Abgleich und täglich 03:00 Europa/Berlin; sonntags Vollabgleich. Da kein verifizierter inkrementeller API-Endpunkt bekannt ist, wird auch beim täglichen Lauf das offizielle Inventar traversiert. `AH_RECIPE_REQUEST_BUDGET=5000` begrenzt Abrufe; 350 ms Mindestabstand; Fehler verzögern den nächsten Versuch.
+- Beide Schalter können einzeln auf `false` gesetzt werden. Keine zusätzliche Quelle, keine erfundenen Daten. Bei Fehlern bleibt der letzte gültige Stand.
+- `/system`: Abdeckung, Importstatus, letzter Erfolg, Retry-Zeit, Rezeptänderungen; `/items`, `/professions`, `/watchlist` und `/api/v2/items`, `/api/v2/recipes` (paginierte Daten), `/api/v2/items/<id>`, `/api/v2/recipes/<id>`. Watchlist lokal im Browser.
+- Live-API-Verfügbarkeit und tatsächliche Spielabdeckung sind separat zu prüfen. Rezeptmechanik ohne offizielle Feldwerte bleibt unbekannt; keine Schätzung von Trainer-/Dropquellen. Rechner verwendet begrenzte Angebotsstaffel, unteilbare Auktionsstapel, konservative Ausbeute, konfigurierbare Gebührenannahme, begrenzte Rekursion (kein globaler Optimalitätsbeweis). Alte Rezepte sind nicht aktiv.
+
+---
+
 # AuctionHouse · v0.1.9 Preview
 
 Eigenständiges WoW-Forever-Marktdashboard im Umbau zur vollständigen AuctionHouse-2.0-Plattform. Bis zur Abnahme der neuen Markterfassung bleibt die Erfassung auf den bisherigen Itemkatalog begrenzt. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
