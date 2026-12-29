@@ -1,11 +1,34 @@
 <!doctype html>
-<html lang="de">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}AuctionHouse{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static',filename='app.css',v=version) }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='market.css',v=version) }}">
 <script defer src="{{ url_for('static',filename='app.js',v=version) }}"></script></head>
-<body><header><nav class="wrap"><a class="brand" href="/"> <span class="mark" aria-hidden="true">⌁</span><span>Auction<span class="gold">House</span><small>WoW Forever · {{ market_label }}</small></span></a>
-<div class="navlinks"><a href="/" {% if request.path=='/' %}aria-current="page"{% endif %}>Dashboard</a><a href="/items" {% if request.path.startswith('/items') %}aria-current="page"{% endif %}>Marktübersicht</a><a href="/news" {% if request.path.startswith('/news') or request.path.startswith('/events') %}aria-current="page"{% endif %}>Blueposts &amp; Prognosen</a><a href="/system" {% if request.path=='/system' %}aria-current="page"{% endif %}>System</a><button class="ghost" id="theme" type="button" aria-label="Farbschema umschalten">◐</button></div></nav></header>
-<main class="wrap">{% block body %}{% endblock %}</main>
-<footer class="wrap">AuctionHouse v{{ version }} · Eigenständig · <a href="https://github.com/Motrish/AuctionHouseRaidWatch" rel="noopener noreferrer">GitHub</a> · Rezeptdaten: <a href="https://umbralmarket.com/forever/developers" rel="noopener noreferrer">Data by Umbral Market</a></footer>
-</body></html>
+<body>
+<a class="skip-link" href="#content">Zum Inhalt springen</a>
+<header class="market-topbar"><div class="topbar-inner">
+  <a class="brand" href="{{url_for('dashboard')}}"><span class="mark" aria-hidden="true">A</span><span>Auction<span class="gold">House</span><small>WoW Forever</small></span></a>
+  <form class="global-search" action="{{url_for('items')}}" method="get" role="search" aria-label="Globale Gegenstandssuche">
+    <label class="sr-only" for="global-item-search">Gegenstände nach Name oder ID suchen</label><input id="global-item-search" name="q" type="search" placeholder="Gegenstand oder Item-ID suchen" maxlength="100" value="{{request.args.get('q','')[:100] if request.endpoint=='items' else ''}}"><button type="submit" class="ghost search-submit">Suchen</button>
+  </form>
+  <div class="topbar-tools"><span class="market-scope"><span class="scope-dot" aria-hidden="true"></span>{{market_label}}</span><button class="ghost" id="theme" type="button" aria-label="Farbschema umschalten">◐</button></div>
+</div></header>
+<div class="market-layout">
+<aside class="market-sidebar"><nav aria-label="Hauptnavigation" class="market-nav">
+  <div class="nav-group"><span class="nav-label">Markt</span>
+    <a href="{{url_for('dashboard')}}" {% if request.endpoint=='dashboard' %}aria-current="page"{% endif %}>Übersicht</a>
+    <a href="{{url_for('items')}}" {% if request.endpoint in ['items','item'] %}aria-current="page"{% endif %}>Auktionshaus</a>
+  </div>
+  <div class="nav-group"><span class="nav-label">Berufe</span>
+    <a href="{{url_for('professions')}}" {% if request.endpoint=='professions' %}aria-current="page"{% endif %}>Rezepte &amp; Berufe</a>
+  </div>
+  <div class="nav-group"><span class="nav-label">Intelligence</span>
+    <a href="{{url_for('news')}}" {% if request.path.startswith('/news') or request.path.startswith('/events') %}aria-current="page"{% endif %}>Blueposts &amp; Prognosen</a>
+  </div>
+  <div class="nav-group"><span class="nav-label">System</span>
+    <a href="{{url_for('system')}}" {% if request.path=='/system' %}aria-current="page"{% endif %}>Daten &amp; Diagnose</a>
+  </div>
+</nav></aside>
+<div class="market-content"><main id="content" tabindex="-1">{% block body %}{% endblock %}</main>
+<footer class="market-footer">AuctionHouse v{{ version }} · <a href="https://github.com/Motrish/AuctionHouseRaidWatch" rel="noopener noreferrer">GitHub</a> · Rezeptdaten: <a href="https://umbralmarket.com/forever/developers" rel="noopener noreferrer">Data by Umbral Market</a></footer></div>
+</div></body></html>
