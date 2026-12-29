@@ -144,8 +144,8 @@ def create_app(settings=None):
 
     @app.get("/professions")
     def professions():
-        # Transitional, read-only view of the existing legacy catalog. The
-        # versioned full recipe import and calculator are separate work packages.
+        # No archived third-party recipes in the active item catalog.
+        # Direct Blizzard publication requires verified live inventory.
         labels = {"alchemy": "Alchemie", "blacksmithing": "Schmiedekunst",
                   "cooking": "Kochkunst", "enchanting": "Verzauberkunst",
                   "first-aid": "Erste Hilfe", "engineering": "Ingenieurskunst",

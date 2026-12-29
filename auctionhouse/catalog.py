@@ -1,4 +1,4 @@
-"""Versioned, curated catalog; never ingest all auctionable items."""
+"""Curated item bootstrap; archived recipes are never part of the active catalog."""
 import json
 from pathlib import Path
 from .item_visuals import forever_icon_url
@@ -6,6 +6,7 @@ DATA=Path(__file__).parent/"data"/"items.json"
 RECIPES=DATA.with_name("recipes.json")
 
 def load_catalog():
+    """Active item metadata only; recipe data must come directly from Blizzard."""
     doc=json.loads(DATA.read_text(encoding="utf-8"))
     items={}
     for entry in doc["items"]:
@@ -13,6 +14,12 @@ def load_catalog():
         if type(ident) is not int or ident<=0 or ident in items or not entry["name"] or not entry["category"]:
             raise ValueError("Invalid catalog entry")
         items[ident]=entry
+    return items
+
+
+def load_archived_catalog():
+    """Historical signature/quote regression only; never use for current market data."""
+    items=load_catalog()
     recipes=json.loads(RECIPES.read_text(encoding="utf-8"))["recipes"]
     seen=set()
     for recipe in recipes:

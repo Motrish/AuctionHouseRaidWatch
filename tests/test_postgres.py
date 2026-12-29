@@ -6,7 +6,7 @@ from datetime import timedelta
 from uuid import uuid4
 from unittest.mock import patch
 from auctionhouse.config import load
-from auctionhouse.catalog import load_catalog
+from auctionhouse.catalog import load_catalog, load_archived_catalog
 from auctionhouse.statistics import Offer
 from auctionhouse.db import initialize,connect,save_snapshot,overview,history,latest,enqueue,spend,now,localized_catalog
 from auctionhouse.app import create_app
@@ -88,18 +88,32 @@ class Integration(unittest.TestCase):
         # Upgrade from a snapshot with the same offers but no new recipe quotes.
         old={i:{k:v for k,v in entry.items() if k!="recipes"} for i,entry in self.catalog.items()}
         old_id=save_snapshot(s,offers,old,moment,moment)
-        new_id=save_snapshot(s,offers,self.catalog,moment,moment+timedelta(seconds=1))
+        archived=load_archived_catalog()
+        new_id=save_snapshot(s,offers,archived,moment,moment+timedelta(seconds=1))
         self.assertNotEqual(old_id,new_id)
-        self.assertIsNone(save_snapshot(s,offers,self.catalog,moment,moment+timedelta(seconds=2)))
+        self.assertIsNone(save_snapshot(s,offers,archived,moment,moment+timedelta(seconds=2)))
+        # Historical quote remains reproducible; the live app must not present it.
+        with connect(s) as c:
+            shot, rows=overview(c,s,archived)
+            self.assertEqual(shot["id"],new_id)
+            self.assertEqual(next(r for r in rows if r["item_id"]==13444)["craft_cost"],7500)
+        with patch("auctionhouse.app.load_catalog", return_value=archived):
+            history_client=create_app(s).test_client()
+        historical=next(r for r in history_client.get("/api/v1/items").json["items"] if r["item_id"]==13444)
+        self.assertEqual(historical["craft_cost"],7500)
+        self.assertEqual(historical["craft_saving"],42500)
         client=create_app(s).test_client()
         row=next(r for r in client.get("/api/v1/items").json["items"] if r["item_id"]==13444)
-        self.assertEqual(row["craft_cost"],7500)
-        self.assertEqual(row["craft_saving"],42500)
+        self.assertIsNone(row["craft_cost"])
+        self.assertIsNone(row["craft_saving"])
+        self.assertFalse(row.get("recipes"))
         for route in ["/","/items?item=13444","/items/13444"]:
             response=client.get(route)
             self.assertEqual(response.status_code,200)
-            self.assertIn(b"0g 75s 00c",response.data)
-        self.assertIn(b"4g 25s 00c",client.get("/items?item=13444").data)
+            self.assertNotIn(b"0g 75s 00c",response.data)
+            self.assertIn(b"0g 75s 00c",history_client.get(route).data)
+        self.assertNotIn(b"4g 25s 00c",client.get("/items?item=13444").data)
+        self.assertIn(b"4g 25s 00c",history_client.get("/items?item=13444").data)
 
     def test_repeated_bluepost_does_not_create_new_event(self):
         s=replace(self.s,region="news-"+uuid4().hex,provider="openai",model="test",ai_key="fake")

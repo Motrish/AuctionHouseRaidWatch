@@ -10,12 +10,12 @@ keine neuen externen Skripte. Das isolierte Tooltip-Dokument bleibt unverändert
 - 1920 px maximale Layoutbreite; bei 820 px oder darunter wird die Navigation
   umgebrochen. Tabellen dürfen innerhalb ihrer eigenen Container scrollen.
 - Alle Navigationsziele sind funktionale Links; die Berufeseite zeigt ausschließlich
-  vorhandene Legacy-Rezepte einschließlich expliziter Abdeckungswarnung.
+  verifizierte direkte Blizzard-Rezepte; bis zum ersten validierten Direktimport einen Leerzustand.
   Der vollständige Berufskatalog und der neue Rechner sind #16–#20 vorbehalten.
 - Die unabhängige Browser-Regressionsprüfung erzeugt Screenshots der Marktübersicht,
   einer vorhandenen Itemdetailseite und der Berufeseite bei 390, 1280 und 1920 px.
   Sie prüft Seitenüberläufe, aktive Navigation, Kontrast, Tastatursprungmarke,
-  ID-Suche, Berufsfilter und Leerzustände. Die vorhandenen Tooltip- und Icon-Tests
+  ID-Suche, Rezept-Suche und Leerzustände. Die vorhandenen Tooltip- und Icon-Tests
   bleiben unverändert.
 - Nexuskristall (20725) fehlt im bisherigen Raid-Katalog. Eine isolierte
   Designfixture mit genau diesem Namen/ID und **keinen Marktpreisen** erzeugt
