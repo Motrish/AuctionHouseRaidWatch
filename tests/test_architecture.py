@@ -51,7 +51,7 @@ class MigrationIntegration(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT coverage FROM snapshots").fetchone()["coverage"], "tracked_catalog")
                 ledger = conn.execute("SELECT version,checksum FROM schema_migrations ORDER BY version").fetchall()
                 self.assertEqual(ledger, [{"version": version, "checksum": sha256(statement.encode()).hexdigest()} for version,_,statement in MIGRATIONS])
-                with patch("auctionhouse.migrations.MIGRATIONS", MIGRATIONS + ((3, "broken", "ALTER TABLE prices ADD COLUMN test_failure int; SELECT 1/0;"),)):
+                with patch("auctionhouse.migrations.MIGRATIONS", MIGRATIONS + ((len(MIGRATIONS)+1, "broken", "ALTER TABLE prices ADD COLUMN test_failure int; SELECT 1/0;"),)):
                     with self.assertRaises(psycopg.Error), conn.transaction():
                         migrate(conn)
                 self.assertEqual(conn.execute("SELECT * FROM prices").fetchall(), prices)

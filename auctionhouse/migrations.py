@@ -66,6 +66,17 @@ MIGRATIONS = (
             regular_fingerprint text NOT NULL, commodity_fingerprint text NOT NULL
         );
     """),
+    (3, "full_market_job_schedule", """
+        CREATE TABLE full_market_job (
+            market text PRIMARY KEY CHECK(market='eu:2:111'),
+            last_started timestamptz NOT NULL,
+            last_completed timestamptz, last_success timestamptz,
+            next_attempt timestamptz NOT NULL,
+            status text NOT NULL CHECK(status IN ('running','ok','error')),
+            failures integer NOT NULL CHECK(failures>=0),
+            detail text NOT NULL
+        );
+    """),
 )
 
 

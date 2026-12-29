@@ -1,11 +1,32 @@
 """Bounded HTTP transport. Refuse redirects, never log credentials or bodies."""
 import json
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 class TransportError(RuntimeError):
-    pass
+    def __init__(self, message, *, retry_after=0):
+        super().__init__(message)
+        self.retry_after=retry_after
+
+def retry_after_seconds(headers, current=None):
+    """Bounded HTTP Retry-After (delta seconds or aware HTTP date)."""
+    try:
+        value=headers.get("Retry-After")
+        if not isinstance(value,str):
+            return 0
+        if value.isascii() and value.isdigit() and len(value)<=9:
+            delay=int(value)
+        else:
+            at=parsedate_to_datetime(value)
+            if at.tzinfo is None:
+                return 0
+            delay=int((at-(current or datetime.now(timezone.utc))).total_seconds())
+        return max(0,min(delay,7*24*3600))
+    except (TypeError,ValueError,OverflowError,AttributeError):
+        return 0
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -40,7 +61,7 @@ def request(url, *, headers=None, data=None, limit=64*1024*1024, timeout=30):
                 raise TransportError("Response exceeds configured limit")
             return payload, response.headers
     except HTTPError as exc:
-        raise TransportError(f"Upstream HTTP {exc.code}") from None
+        raise TransportError(f"Upstream HTTP {exc.code}",retry_after=retry_after_seconds(exc.headers) if exc.code==429 else 0) from None
     except (URLError, TimeoutError, OSError):
         raise TransportError("Upstream connection failed") from None
 
