@@ -39,3 +39,47 @@ Fraktionsverifikation, Token-/429-/5xx-/Backoff-Tests, persistente
 Full-Market-Snapshots und Angebotsstaffeln mit Retention, atomare Übernahme
 unter Sperre, Performance-Messung mit autorisierter repräsentativer
 Vollantwort und Ingame-Vergleich. Kein Live- oder produktiver Schalter in diesem PR.
+
+## Teil 2: getrennte Quellzeiten und additive Persistenz
+
+`full_capture.fetch_full_market` erzwingt EU / 2 / 111 / Alliance, ruft
+bei jedem Vollmarkt-Abruf den konfigurierten Forever-Index ab und prüft
+eindeutige Haus-ID und englische Fraktionsbezeichnung. Immer beide Routen;
+HTTP Last-Modified wird pro Route getrennt vom lokalen Abrufzeitpunkt
+gespeichert. Fehlende/ungültige Zeitstempel, Zeit in der Zukunft (über
+5 Minuten Toleranz), falsche Haus-ID und unvollständige/malformed Payloads
+werden abgewiesen. Ein HTTP 401 führt höchstens einmal zur Token-Erneuerung;
+429/5xx/Transportfehler werden ohne aggressive Wiederholungen weitergegeben.
+Live-Hauszuordnung und realer Payload bleiben noch separat nachzuweisen;
+ein persistenter Backoff des Workers gehört zum späteren Integrations-Teil.
+
+Migration 2 führt vier unabhängige Vollmarkt-Tabellen ein:
+
+- `full_market_observations`: tatsächliche Änderungen mit getrennten
+  Source-/Fetch-Zeiten, Routenfingerprints und vollständigen Inventarzahlen.
+- `full_market_state`: letzter gültiger Stand und je Route persistente
+  Watermarks. Auch unveränderte spätere Quellen bestätigen den Stand,
+  ohne einen neuen Preispunkt zu erzeugen. Rückläufige Zeitstempel werden
+  ignoriert; widersprüchliche Inhalte bei gleicher Quellzeit abgelehnt.
+- `full_market_variant_history`: Variantenhistorie einschließlich
+  kaufbarer Menge, Gebots-only-Menge, Listings und minimalem gerundetem
+  Stückpreis. Noch keine vollständige Zeitreihen-/Marktstatistik (#15).
+- `full_market_offers`: exakt ein zuletzt akzeptiertes vollständiges
+  Rohangebotsbuch (unveränderte exakte Stack-Buyouts und Commodity-Stückpreise).
+  Historische Variantenaggregate bleiben erhalten. Aufbewahrung weiterer
+  Tage Rohdaten ist nicht nötig; der nächste Crafting-Rechner verwendet
+  den letzten vollständigen Stand.
+
+Alle Änderungen laufen gemeinsam unter PostgreSQL-Transaktion und dem
+marktweiten Advisory Lock. COPY schreibt Aggregate und Rohdaten ohne
+Expansion der Mengen; Raw-Retention wird erst nach vollständiger Übernahme
+im selben Commit durchgeführt. Fehler führen zu einem Rollback auf den
+vorherigen Stand. Neue IDs erfordern keine Metadaten. Altes Tabellenmodell,
+Legacy-Worker und aktuelle Web-Ansichten bleiben unverändert.
+
+Die neue Funktion wird **nicht automatisch von Worker/UI aufgerufen**.
+Damit führen ein Code-Upgrade und der neue Tabellenbestand zu keiner
+Live-Vollmarkterfassung. Nächster Teil: atomar geplante Aktivierung nach
+Index-/Fraktions-/Live-Nachweisen, Worker-Scheduling/Retry und lesende
+Integration mit dynamischem Katalog, ohne leeren oder alten Stand als
+aktuelle Nullmenge auszugeben.
