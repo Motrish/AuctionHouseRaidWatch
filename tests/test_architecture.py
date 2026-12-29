@@ -49,14 +49,14 @@ class MigrationIntegration(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT * FROM prices").fetchall(), prices)
                 self.assertEqual(conn.execute("SELECT * FROM recipe_quotes").fetchall(), quotes)
                 self.assertEqual(conn.execute("SELECT coverage FROM snapshots").fetchone()["coverage"], "tracked_catalog")
-                ledger = conn.execute("SELECT version,checksum FROM schema_migrations").fetchall()
-                self.assertEqual(ledger, [{"version": 1, "checksum": sha256(MIGRATIONS[0][2].encode()).hexdigest()}])
-                with patch("auctionhouse.migrations.MIGRATIONS", MIGRATIONS + ((2, "broken", "ALTER TABLE prices ADD COLUMN test_failure int; SELECT 1/0;"),)):
+                ledger = conn.execute("SELECT version,checksum FROM schema_migrations ORDER BY version").fetchall()
+                self.assertEqual(ledger, [{"version": version, "checksum": sha256(statement.encode()).hexdigest()} for version,_,statement in MIGRATIONS])
+                with patch("auctionhouse.migrations.MIGRATIONS", MIGRATIONS + ((3, "broken", "ALTER TABLE prices ADD COLUMN test_failure int; SELECT 1/0;"),)):
                     with self.assertRaises(psycopg.Error), conn.transaction():
                         migrate(conn)
                 self.assertEqual(conn.execute("SELECT * FROM prices").fetchall(), prices)
-                self.assertEqual(conn.execute("SELECT version,checksum FROM schema_migrations").fetchall(), ledger)
-                with patch("auctionhouse.migrations.MIGRATIONS", ((1, "changed", "SELECT 1"),)):
+                self.assertEqual(conn.execute("SELECT version,checksum FROM schema_migrations ORDER BY version").fetchall(), ledger)
+                with patch("auctionhouse.migrations.MIGRATIONS", ((1, "changed", "SELECT 1"),) + MIGRATIONS[1:]):
                     with self.assertRaisesRegex(RuntimeError, "checksum mismatch"), conn.transaction():
                         migrate(conn)
                 with conn.transaction():

@@ -16,6 +16,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from auctionhouse.config import load
 from auctionhouse.db import initialize
+from auctionhouse.migrations import MIGRATIONS
 
 
 def main():
@@ -59,7 +60,7 @@ def main():
             assert compare(restored) == before, "Upgrade changed historical values"
             with psycopg.connect(dsn(restored), row_factory=dict_row) as conn:
                 assert conn.execute("SELECT coverage FROM snapshots").fetchone()["coverage"] == "tracked_catalog"
-                assert conn.execute("SELECT count(*) AS n FROM schema_migrations").fetchone()["n"] == 1
+                assert conn.execute("SELECT count(*) AS n FROM schema_migrations").fetchone()["n"] == len(MIGRATIONS)
             print("PostgreSQL 17 v0.1.9 pg_dump/pg_restore + two upgrade runs: historical snapshots, prices and recipe quotes unchanged")
         finally:
             for database in (restored, source):
