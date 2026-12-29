@@ -1,0 +1,24 @@
+# Forever recipe ingestion — offline source contract (#16, first slice)
+
+The existing catalog (`auctionhouse/data/recipes.json`) is a **49-variant legacy catalog**, not the set of all Forever recipes. No external mass download is enabled by this change. Source approval and real inventory/field evidence remain open in #10. No new real recipe is claimed merely because a synthetic test passes.
+
+## Operator export contract (version 1)
+
+Use authorized local files, one per source: `wowhead_forever`, `forever_client`, `blizzard_api`. These names refer to the sources of data, **not** preexisting remote APIs. An exporter must map actual authorized source fields to this schema. In particular client Spell/SkillLine/Reagent/Effect relationships must be resolved from an exact version including hotfix state; never substitute Classic or Retail. Each file has:
+
+- `schema_version`: 1; `dataset`: `forever`; `source`: one of the source keys; `build`: identical exact client build + hotfix key across the bundle; `locale`: `en_US` (locale reconciliation is separate).
+- `dataset_revision` (optional): individual immutable source pin; `captured_at`: ISO 8601 timestamp with timezone; `authorization_ref`: reference to relevant access/storage authorization (no credentials or secrets); `complete`: whether the exporter proved complete scope; this declaration alone does not establish authorization or completeness.
+- `inventory`: list of objects `profession_id` (stable positive SkillLine ID), `spell_ids` (positive unique IDs). Every record must match the independent inventory exactly. Distinguish source-level partial from complete exports; never mark failed paginated fetch as complete.
+- `records`: list keyed by positive `spell_id`, each with `profession_id`; optional `name`, `blizzard_recipe_id` (distinct from spell ID), `recipe_item_ids` (list of learning items, not crafted products), `profession_name`, `skill`, `specialization_id`, `cooldown_seconds`, `binding` (`boe`, `bop`, `unbound`, `account`), `reagents` (`item_id`, `quantity`), `outputs` (`item_id`, `min_quantity`, `max_quantity`), `non_item_result` (`effect_id`), and `learn_sources` (`type`, `id`; trainer/drop/vendor/reputation/quest/specialization/other). Use null or omit unknown fields, never manufacture a quantity or a trainer source. Empty reagent/output arrays mean explicitly known empty; non-item outputs must have a corroborated effect ID. Optional source or spell fields that cannot be resolved are visibly unknown.
+
+```sh
+python -m auctionhouse.cli recipe-audit /authorized-exports/wowhead.json /authorized-exports/client.json /authorized-exports/api.json > recipe-report.json
+```
+
+This command does not read settings, require a database, contact any remote service, or publish recipes. It enforces file-size and shape limits, rejects duplicate IDs/keys, inconsistent inventory, mixed builds and wrong datasets, joins the **union** of source spell IDs (not the legacy item allowlist), and reports per-source profession counts, missing IDs, source hashes and capture metadata. Core mechanics must match in Wowhead and client evidence; the independent API check must match before `complete_candidate` can be true. Unknown/absent evidence is explicit; known disagreements are quarantined. Field provenance retains all agreeing sources and a selected source; canonical recipe hashes ignore input reagent/record ordering. `authorization_verified` is always false until the independent source audit is completed.
+
+The current command is validation/reporting only. Subsequent isolated work must persist import runs, revisions, normalized child rows, quarantine/diagnosis and publication, then connect to the portal and recipe scheduler. Existing market quotes remain pinned to their historical recipe signatures. Do not copy synthetic fixture data into real catalogs or use this contract to bypass source access restrictions.
+
+## Additional client-data path identified
+
+[Warcraft Forever public game data](https://warcraftforever.com/developers/data/) documents cursor-bounded recipe/profession search, independent dataset pins and caller storage. Its [public discovery manifest](https://warcraftforever.com/api/data/v1/manifest) currently reports `wowf` build `1.60.1.71427`, recipe dataset `gamedata-b126061cc85b2d52a3cf` (29 December 2026). This is a candidate for a client-derived source adapter, not an independent Blizzard API or Wowhead export. The published corpus is maintained and explicitly does not guarantee every in-game availability or learn source. Preserve actual build and pin, source/coverage envelope, missing IDs, cursor chain and data attribution; request only documented bounded pages with `includeUnknown` according to coverage requirements. Verify storage/redistribution terms and actual field mapping before production use. No remote recipe corpus was downloaded by this slice.
