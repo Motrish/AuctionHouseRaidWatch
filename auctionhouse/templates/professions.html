@@ -2,7 +2,7 @@
 {% block title %}Rezepte &amp; Berufe · AuctionHouse{% endblock %}
 {% block body %}
 <div class="heading"><h1>Rezepte &amp; Berufe</h1><p class="muted">Herstellbare Gegenstände und verfügbare Materialinformationen</p></div>
-<div class="notice">Quelle: Blizzard Game Data API (Forever, EU). Noch kein verifizierter Direktimport verfügbar. Historische Drittanbieter-Rezepte werden nicht angezeigt oder für aktuelle Herstellungskosten verwendet.</div>
+<div class="notice">Quelle: Blizzard Game Data API (Forever, EU). Noch kein verifizierter Direktimport verfügbar. Historische Drittanbieter-Rezepte werden nicht angezeigt oder für aktuelle Herstellungskosten verwendet. <a href="{{url_for('system')}}">Importstatus prüfen</a>.</div>
 {{freshness(shot,fresh)}}
 <section class="panel"><h2>Beruf auswählen</h2><div class="filter-tiles compact-filters" aria-label="Berufe">
 <a class="filter-tile {{'active' if not selected else ''}}" href="{{url_for('professions',q=q)}}" {% if not selected %}aria-current="true"{% endif %}>Alle ({{counts.values()|sum}})</a>

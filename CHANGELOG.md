@@ -1,3 +1,10 @@
+## 2.0.0rc1 — Full market and direct Blizzard professions
+
+- Wire validated full-market collector, complete item/variant storage, paginated market and item pages, direct metadata queue.
+- Atomic direct Blizzard recipe inventory/history, daily scheduler, profession portal and bounded material planner.
+- Local watchlist and price alerts, full-market dashboard and diagnostics. Preserve historical market and quoted recipes; no third-party recipe fallback.
+- Live-source completeness, in-game verification and performance/acceptance remain open.
+
 # Changelog
 
 ## 0.1.9 — Compact two-column price history

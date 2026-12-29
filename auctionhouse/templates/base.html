@@ -18,9 +18,10 @@
   <div class="nav-group"><span class="nav-label">Markt</span>
     <a href="{{url_for('dashboard')}}" {% if request.endpoint=='dashboard' %}aria-current="page"{% endif %}>Übersicht</a>
     <a href="{{url_for('items')}}" {% if request.endpoint in ['items','item'] %}aria-current="page"{% endif %}>Auktionshaus</a>
+    <a href="{{url_for('watchlist')}}" {% if request.endpoint=='watchlist' %}aria-current="page"{% endif %}>Beobachtungsliste</a>
   </div>
   <div class="nav-group"><span class="nav-label">Berufe</span>
-    <a href="{{url_for('professions')}}" {% if request.endpoint=='professions' %}aria-current="page"{% endif %}>Rezepte &amp; Berufe</a>
+    <a href="{{url_for('professions')}}" {% if request.endpoint in ['professions','recipe_detail'] %}aria-current="page"{% endif %}>Rezepte &amp; Berufe</a>
   </div>
   <div class="nav-group"><span class="nav-label">Intelligence</span>
     <a href="{{url_for('news')}}" {% if request.path.startswith('/news') or request.path.startswith('/events') %}aria-current="page"{% endif %}>Blueposts &amp; Prognosen</a>
@@ -30,5 +31,5 @@
   </div>
 </nav></aside>
 <div class="market-content"><main id="content" tabindex="-1">{% block body %}{% endblock %}</main>
-<footer class="market-footer">AuctionHouse v{{ version }} · <a href="https://github.com/Motrish/AuctionHouseRaidWatch" rel="noopener noreferrer">GitHub</a> · Rezeptdaten: <a href="https://umbralmarket.com/forever/developers" rel="noopener noreferrer">Data by Umbral Market</a></footer></div>
+<footer class="market-footer">AuctionHouse v{{ version }} · <a href="https://github.com/Motrish/AuctionHouseRaidWatch" rel="noopener noreferrer">GitHub</a> · Datenquelle: Blizzard Game Data API</footer></div>
 </div></body></html>

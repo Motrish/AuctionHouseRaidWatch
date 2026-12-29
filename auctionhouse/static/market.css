@@ -77,3 +77,8 @@ body {font-size:14px;line-height:1.55}
   .topbar-tools #theme {width:34px;min-width:34px;min-height:34px}
   .scope-dot {width:5px;height:5px}
 }
+
+.pagination{display:flex;justify-content:center;align-items:center;gap:1.2rem;padding:1rem}
+.market-wide-filter{display:flex;flex-wrap:wrap;align-items:end;gap:.7rem}
+.market-wide-filter label{flex:1 1 125px;min-width:0}
+.market-wide-filter input,.market-wide-filter select{width:100%;min-width:0}

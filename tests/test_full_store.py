@@ -80,3 +80,32 @@ class FullStoreIntegration(unittest.TestCase):
             self.assertEqual(latest_full_market(c)["observation_id"],one)
             self.assertEqual(c.execute("SELECT count(*) n FROM full_market_observations").fetchone()["n"],1)
             self.assertEqual(c.execute("SELECT count(*) n FROM full_market_offers").fetchone()["n"],2)
+
+    def test_live_read_portal_and_direct_recipe_revision(self):
+        from auctionhouse.app import create_app
+        from auctionhouse.db import connect,now
+        from auctionhouse.recipe_sync import publish,digest
+        from auctionhouse.recipe_discovery import plan_discovery
+        save_full_market(self.s,capture())
+        definition={"blizzard_recipe_id":98765,"spell_id":None,"name":"Fixture recipe",
+                    "memberships":[{"profession_id":1,"skill_tier_id":2,"category":"Fixture"}],
+                    "outputs":{"crafted_item":20725},"crafted_quantity":{"minimum":1,"maximum":1},
+                    "reagents":[{"item_id":999999,"quantity":2}]}
+        report={"source":"blizzard_api","namespace":"static-forever-eu","inventory_enumerated":True,
+                "locale":"en_GB","records":[definition],"inventory":[{"profession_id":1,"name":"Fixture","tiers":[]}],
+                "finished_at":now().isoformat(),"request_count":4,"content_sha256":digest(definition)}
+        with connect(self.s) as c:
+            c.execute("INSERT INTO blizzard_recipe_state(singleton,status,detail) VALUES(true,'running','fixture')")
+            run=publish(c,report,plan_discovery(now()))
+        client=create_app(self.s).test_client()
+        for path in ("/","/items","/items?q=20725","/items/20725","/professions","/recipes/98765","/watchlist","/system"):
+            response=client.get(path)
+            self.assertEqual(response.status_code,200,path)
+        market=client.get("/api/v2/items?q=20725").json
+        self.assertEqual(market["total"],1)
+        self.assertEqual(market["items"][0]["minimum"],34)
+        self.assertEqual(client.get("/api/v2/items/20725").json["offers"][0]["buyout_total"],101)
+        recipe=client.get("/api/v2/recipes/98765?quantity=1").json
+        self.assertEqual(recipe["calculation"]["recipe_run_id"],run)
+        self.assertEqual(recipe["calculation"]["cost"],100)
+        self.assertEqual(client.get("/api/v2/watchlist?ids=20725").json["items"][0]["minimum"],34)

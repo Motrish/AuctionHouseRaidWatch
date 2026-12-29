@@ -31,6 +31,9 @@ class Settings:
     item_locale: str = "de_DE"
     wowhead_tooltips: bool = True
     operator_token: str = field(default="", repr=False)
+    full_market_enabled: bool = True
+    recipes_enabled: bool = True
+    recipe_request_budget: int = 5000
 
     @property
     def market(self):
@@ -92,4 +95,7 @@ def load():
                     provider, os.getenv("AI_MODEL","").strip(), os.getenv(keys[provider],"").strip() if keys[provider] else "",
                     os.getenv("BLIZZARD_CLIENT_ID",""), os.getenv("BLIZZARD_CLIENT_SECRET",""),
                     integer("AI_MAX_CALLS_PER_UTC_DAY",120,1,2000), os.getenv("NEWS_ENABLED","true").lower()=="true", item_locale,
-                    os.getenv("WOWHEAD_TOOLTIPS_ENABLED","true").lower()=="true", operator_token)
+                    os.getenv("WOWHEAD_TOOLTIPS_ENABLED","true").lower()=="true", operator_token,
+                    os.getenv("AH_FULL_MARKET_ENABLED","true").lower()=="true",
+                    os.getenv("AH_RECIPES_ENABLED","true").lower()=="true",
+                    integer("AH_RECIPE_REQUEST_BUDGET",5000,10,10000))

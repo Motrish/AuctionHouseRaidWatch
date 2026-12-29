@@ -2,7 +2,8 @@
 from datetime import timedelta
 from hmac import compare_digest
 from flask import Flask,render_template,request,jsonify,abort,redirect,url_for
-from . import __version__
+from . import __version__, market_read, recipe_read
+from .craft_runtime import calculate
 from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
 from .item_visuals import MEDIA_HOSTS,WOWHEAD_ICON_HOST,forever_icon_url,representative_rows
@@ -70,7 +71,9 @@ def create_app(settings=None):
     def money(value):
         if value is None:
             return "—"
-        return f"{value//10000:,}g {(value//100)%100:02d}s {value%100:02d}c".replace(",",".")
+        sign="−" if value<0 else ""
+        value=abs(value)
+        return sign+f"{value//10000:,}g {(value//100)%100:02d}s {value%100:02d}c".replace(",",".")
 
     def craft_text(row,fresh):
         status=row.get("craft_status","pending" if row.get("recipes") else "none")
@@ -99,8 +102,12 @@ def create_app(settings=None):
 
     @app.get("/tooltip/wowhead/<int:item_id>")
     def wowhead_tooltip(item_id):
-        if not s.wowhead_tooltips or item_id not in catalog:
+        if not s.wowhead_tooltips:
             abort(404)
+        if item_id not in catalog:
+            with connect(s) as c:
+                if not isinstance(c.execute("SELECT item_id FROM market_items WHERE item_id=%s",(item_id,)).fetchone(),dict):
+                    abort(404)
         # No market data, session identifiers, credentials or application scripts in the frame.
         return render_template("wowhead_tooltip.html",item_id=item_id,locale=3 if s.item_locale=="de_DE" else 0)
 
@@ -116,6 +123,14 @@ def create_app(settings=None):
     @app.get("/")
     def dashboard():
         with connect(s) as c:
+            full=market_read.snapshot(c,s)
+            if full:
+                rows,total,_=market_read.page(c,s,full,{"sort":"units","min_units":"1"})
+                state,run=recipe_read.current(c)
+                report=latest_analysis(c,s,"market","all")
+                posts=c.execute("SELECT title,url,published_at FROM news ORDER BY published_at DESC LIMIT 5").fetchall()
+                return render_template("market_dashboard.html",shot=full,fresh=market_read.fresh(full),
+                    rows=rows[:15],total=total,state=state,run=run,report=report,posts=posts)
             shot,rows=overview(c,s,catalog)
             report=latest_analysis(c,s,"market","all")
             fresh=is_fresh(shot)
@@ -129,6 +144,16 @@ def create_app(settings=None):
     @app.get("/items")
     def items():
         with connect(s) as c:
+            full=market_read.snapshot(c,s)
+            if full:
+                try:
+                    rows,total,page=market_read.page(c,s,full,request.args)
+                except ValueError:
+                    abort(400)
+                cats=c.execute("SELECT DISTINCT coalesce(category,'Unbekannt') AS name FROM market_items ORDER BY 1").fetchall()
+                qualities=c.execute("SELECT DISTINCT coalesce(quality,'Unbekannt') AS name FROM market_items ORDER BY 1").fetchall()
+                return render_template("market_full.html",shot=full,fresh=market_read.fresh(full),rows=rows,total=total,page=page,
+                  pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),categories=cats,qualities=qualities)
             shot,rows=overview(c,s,catalog)
         query=request.args.get("q","")[:100].casefold()
         cat=request.args.get("category","")
@@ -144,6 +169,24 @@ def create_app(settings=None):
 
     @app.get("/professions")
     def professions():
+        with connect(s) as c:
+            state,run=recipe_read.current(c)
+            if run:
+                records,total,page,prof=recipe_read.list_recipes(c,run["id"],request.args)
+                counts=c.execute("""SELECT p AS profession_id,count(*) AS n FROM blizzard_recipe_records r,
+                  unnest(r.profession_ids) p WHERE run_id=%s GROUP BY p""",(run["id"],)).fetchall()
+                ids={i for r in records for i in [r["product"],*(m["item_id"] for m in r["definition"].get("reagents") or [])] if i}
+                names=recipe_read.names(c,ids)
+                full=market_read.snapshot(c,s)
+                prices={}
+                if full:
+                    prices={r["item_id"]:r for r in c.execute("SELECT item_id,minimum,units FROM full_market_item_history WHERE observation_id=%s AND item_id=ANY(%s)",(full["id"],list(ids))).fetchall()}
+                for r in records:
+                    reagents=r["definition"].get("reagents")
+                    r["minimum_product"]=prices.get(r["product"],{}).get("minimum")
+                    r["material_floor"]=sum(prices[m["item_id"]]["minimum"]*m["quantity"] for m in reagents) if reagents and all(prices.get(m["item_id"],{}).get("minimum") is not None and prices[m["item_id"]]["units"]>=m["quantity"] for m in reagents) else None
+                return render_template("recipes_full.html",state=state,run=run,records=records,total=total,page=page,names=names,market_fresh=market_read.fresh(full),
+                  pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,counts={r["profession_id"]:r["n"] for r in counts})
         # No archived third-party recipes in the active item catalog.
         # Direct Blizzard publication requires verified live inventory.
         labels = {"alchemy": "Alchemie", "blacksmithing": "Schmiedekunst",
@@ -174,6 +217,21 @@ def create_app(settings=None):
 
     @app.get("/items/<int:item_id>")
     def item(item_id):
+        if item_id>2147483647:
+            abort(404)
+        with connect(s) as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            full=market_read.snapshot(c,s)
+            current=market_read.detail(c,s,full,item_id)
+            if current:
+                variant=request.args.get("variant")
+                if variant and (len(variant)!=64 or any(x not in "0123456789abcdef" for x in variant)):
+                    abort(400)
+                variants,offers=market_read.depth(c,full,item_id,variant)
+                _,run=recipe_read.current(c)
+                related=recipe_read.by_item(c,run["id"],item_id) if run else []
+                return render_template("market_item.html",row=current,shot=full,fresh=market_read.fresh(full),
+                    variants=variants,offers=offers,variant=variant,related=related)
         if item_id not in catalog:
             abort(404)
         with connect(s) as c:
@@ -201,14 +259,26 @@ def create_app(settings=None):
 
     @app.get("/api/v1/items/<int:item_id>/history")
     def api_history(item_id):
-        if item_id not in catalog:
+        if item_id>2147483647:
             abort(404)
         days=request.args.get("days",7,type=int)
         if days not in {1,7,30,90,365}:
             abort(400)
         with connect(s) as c:
+            known=item_id in catalog
+            full=market_read.snapshot(c,s)
+            if full:
+                known=known or isinstance(c.execute("SELECT item_id FROM market_items WHERE item_id=%s",(item_id,)).fetchone(),dict)
+                rows=market_read.history(c,item_id,days)
+                if rows:
+                    legacy=history(c,s,item_id,days) if item_id in catalog else []
+                    earlier=[r for r in legacy if r["at"]<rows[0]["at"]]
+                    return jsonify(points=[{**r,"at":r["at"].isoformat()} for r in earlier+rows],
+                                   coverage="mixed" if earlier else "full_market")
+            if not known:
+                abort(404)
             rows=history(c,s,item_id,days)
-        return jsonify(points=[{**r,"at":r["at"].isoformat()} for r in rows])
+        return jsonify(points=[{**r,"at":r["at"].isoformat()} for r in rows],coverage="tracked_catalog")
 
     @app.post("/api/v1/items/<int:item_id>/analysis")
     def request_analysis(item_id):
@@ -229,6 +299,100 @@ def create_app(settings=None):
                 return jsonify(status="no data"),409
             added=enqueue(c,s,item_id,shot["id"])
         return jsonify(status="queued" if added else "cached"),202 if added else 200
+
+    @app.get("/api/v2/items")
+    def api_full_items():
+        with connect(s) as c:
+            full=market_read.snapshot(c,s)
+            if not full:
+                return jsonify(status="pending",items=[],fresh=False)
+            try:
+                rows,total,page=market_read.page(c,s,full,request.args)
+            except ValueError:
+                abort(400)
+            return jsonify(snapshot=full,items=rows,total=total,page=page,limit=market_read.PAGE_SIZE,fresh=market_read.fresh(full))
+
+    @app.get("/api/v2/items/<int:item_id>")
+    def api_full_detail(item_id):
+        if item_id>2147483647:
+            abort(404)
+        with connect(s) as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            full=market_read.snapshot(c,s)
+            row=market_read.detail(c,s,full,item_id)
+            if row is None:
+                abort(404)
+            variants,offers=market_read.depth(c,full,item_id)
+            return jsonify(item=row,variants=variants,offers=offers,snapshot=full,fresh=market_read.fresh(full))
+
+    @app.get("/api/v2/watchlist")
+    def api_watchlist():
+        try:
+            ids=[int(x) for x in request.args.get("ids","").split(",") if x]
+        except ValueError:
+            abort(400)
+        if len(ids)>60 or any(i<=0 or i>2147483647 for i in ids):
+            abort(400)
+        with connect(s) as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            full=market_read.snapshot(c,s)
+            # One batched query for browser-only price alerts.
+            rows=c.execute("""SELECT i.item_id,i.name_de,i.name_en,h.minimum,h.market,h.units FROM market_items i
+                LEFT JOIN full_market_item_history h ON i.item_id=h.item_id AND h.observation_id=%s
+                WHERE i.item_id=ANY(%s)""",(full["observation_id"] if full else 0,ids)).fetchall()
+            variants={}
+            if full and ids:
+                for v in c.execute("""SELECT item_id,variant_key,minimum_unit_price,buyable_units
+                     FROM full_market_variant_history WHERE observation_id=%s AND item_id=ANY(%s) ORDER BY item_id,variant_key LIMIT 3000""",(full["id"],ids)).fetchall():
+                    v["buyable_units"]=int(v["buyable_units"])
+                    variants.setdefault(v["item_id"],[]).append(v)
+            return jsonify(items=[{**r,"units":int(r["units"] or 0),"variants":variants.get(r["item_id"],[])} for r in rows],
+                snapshot_id=full["id"] if full else None,fresh=market_read.fresh(full))
+
+    @app.get("/watchlist")
+    def watchlist():
+        return render_template("watchlist.html")
+
+    @app.get("/api/v2/recipes")
+    def api_recipes():
+        with connect(s) as c:
+            state,run=recipe_read.current(c)
+            if not run:
+                return jsonify(status="pending",recipes=[])
+            rows,total,page,_=recipe_read.list_recipes(c,run["id"],request.args)
+            return jsonify(source="blizzard_api",run_id=run["id"],recipes=rows,total=total,page=page,limit=market_read.PAGE_SIZE)
+
+    @app.get("/api/v2/recipes/<int:recipe_id>")
+    @app.get("/recipes/<int:recipe_id>")
+    def recipe_detail(recipe_id):
+        if recipe_id>2147483647:
+            abort(404)
+        try:
+            quantity=int(request.args.get("quantity","1"))
+            fee=int(request.args.get("fee_bps","500"))
+            mode=request.args.get("mode","best")
+            basis=request.args.get("basis","minimum")
+            if not 1<=quantity<=10000 or not 0<=fee<=10000 or mode not in {"best","buy"} or basis not in {"minimum","market"}:
+                raise ValueError()
+        except ValueError:
+            abort(400)
+        with connect(s) as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            _,run=recipe_read.current(c)
+            row=recipe_read.recipe(c,run["id"],recipe_id) if run else None
+            if row is None:
+                abort(404)
+            full=market_read.snapshot(c,s)
+            result=calculate(c,full,row["definition"],run["id"],quantity,mode,fee,basis)
+            ids=set(row["item_ids"])
+            ids.update(x["item_id"] for x in result.get("purchases",[]))
+            names=recipe_read.names(c,ids)
+            revisions=c.execute("""SELECT r.run_id,b.captured_at,r.digest FROM blizzard_recipe_records r
+                JOIN blizzard_recipe_runs b ON b.id=r.run_id WHERE r.recipe_id=%s ORDER BY b.captured_at DESC LIMIT 20""",(recipe_id,)).fetchall()
+            if request.path.startswith("/api/"):
+                return jsonify(recipe=row["definition"],calculation=result,items=names,revision_history=revisions)
+            return render_template("recipe_detail.html",row=row,run=run,shot=full,fresh=market_read.fresh(full),
+                result=result,names=names,quantity=quantity,fee=fee,mode=mode,basis=basis,revisions=revisions)
 
     @app.get("/news")
     def news():
@@ -265,9 +429,15 @@ def create_app(settings=None):
             last_analysis=c.execute("SELECT max(created_at) AS at FROM analyses WHERE market=%s AND provider=%s AND model=%s",(s.market,s.provider,s.model)).fetchone()["at"]
             visual_count=c.execute("SELECT count(*) AS n FROM item_visual_metadata WHERE region=%s AND locale=%s AND icon_url IS NOT NULL",(s.region,s.item_locale)).fetchone()["n"]
             verified=c.execute("SELECT count(*) AS n FROM item_metadata WHERE region=%s AND locale=%s AND name IS NOT NULL",(s.region,s.item_locale)).fetchone()["n"]
+            full=market_read.snapshot(c,s)
+            from .full_job import job_state
+            from .recipe_sync import state
+            market_job=job_state(c) if s.market=="eu:2:111" else None
+            recipe_job=state(c)
+            direct_run=c.execute("SELECT recipe_count,captured_at FROM blizzard_recipe_runs WHERE id=%s",(recipe_job["run_id"],)).fetchone() if isinstance(recipe_job,dict) and recipe_job.get("run_id") else None
         return render_template("system.html",tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
             last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
-            item_locale=s.item_locale,visual_count=visual_count,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))
+            item_locale=s.item_locale,visual_count=visual_count,full=full,market_job=market_job,recipe_job=recipe_job,direct_run=direct_run,full_enabled=s.full_market_enabled,recipe_enabled=s.recipes_enabled,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))
 
     return app
