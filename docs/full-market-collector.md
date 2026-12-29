@@ -83,3 +83,35 @@ Live-Vollmarkterfassung. Nächster Teil: atomar geplante Aktivierung nach
 Index-/Fraktions-/Live-Nachweisen, Worker-Scheduling/Retry und lesende
 Integration mit dynamischem Katalog, ohne leeren oder alten Stand als
 aktuelle Nullmenge auszugeben.
+
+## Teil 3: persistente Jobplanung (weiterhin deaktiviert)
+
+Migration 3 führt `full_market_job` für den isolierten Vollmarkt ein.
+`run_full_job` verlangt ausdrücklich `approved=True`; ohne separate
+Freigabe öffnet es weder die Datenbank noch eine HTTP-Verbindung.
+Es wird **nicht** vom vorhandenen Worker aufgerufen. Ein zukünftiger
+freigegebener Worker kann den Runner periodisch aufrufen; er entscheidet
+anhand des persistenten `next_attempt`, ob ein Abruf fällig ist.
+
+- Session-Advisory-Lock verhindert doppelte parallele Abrufe, auch während
+  HTTP-Aufrufen, ohne eine offene DB-Transaktion zu halten.
+- Vor der ersten Anfrage wird ein Running-Marker mit konservativer
+  Wiederanlaufzeit (mindestens zehn Minuten bzw. Pollintervall)
+  committed. Ein Prozess-/Verbindungsabbruch löst die Session-Sperre,
+  aber nicht dieses Lease auf. Neustarts erzwingen also keinen Sofortabruf.
+- Vollständige Speicherung und Erfolg/Watermarks werden atomar committed.
+  Rückläufige Daten, ungültige Capture und Transportfehler markieren nur
+  den Jobzustand; eine letzte gültige Marktbeobachtung bleibt erhalten.
+- Standard-Erfolgsintervall wie bestehende Konfiguration 15 Minuten.
+  Fehler-Backoff exponentiell bis sechs Stunden, nie schneller als das
+  konfigurierte Intervall. 429 startet mindestens bei 30 Minuten;
+  valides Retry-After (Sekunden oder HTTP-Datum) verlängert die Wartezeit
+  konservativ bis sieben Tage. Kein unmittelbarer Retry bei 429/5xx.
+- Diagnosedaten enthalten nur feste Fehlerkategorien und Zeitpunkte,
+  keine API-Antworten, URLs, Schlüssel oder Exception-Bodies.
+
+Native PostgreSQL-Regressionen testen 429-/5xx-Backoff und Reset, mehrere
+Aufrufe vor Fälligkeit, Parallelaufrufe und Neustart nach simuliertem
+Abbruch. Ein doppelt gesperrter bzw. ungeplanter Job darf keinen
+Transport ausführen. Die bestehende Legacy-Erfassung bleibt unberührt;
+für die spätere Aktivierung gilt das Live-Abnahmegate aus #13 weiterhin.
