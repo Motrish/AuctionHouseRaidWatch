@@ -34,8 +34,9 @@ def publish(c, report, plan):
         raise ValueError("Invalid direct catalog")
     prior=state(c)
     old_id=prior["run_id"] if prior else None
-    old={r["recipe_id"]:r["digest"] for r in c.execute(
-        "SELECT recipe_id,digest FROM blizzard_recipe_records WHERE run_id=%s",(old_id,))}
+    old_rows={r["recipe_id"]:r for r in c.execute(
+        "SELECT recipe_id,digest,definition FROM blizzard_recipe_records WHERE run_id=%s",(old_id,))}
+    old={rid:r["digest"] for rid,r in old_rows.items()}
     found=c.execute("SELECT id FROM blizzard_recipe_runs WHERE digest=%s",(report["content_sha256"],)).fetchone()
     records=[]
     seen=set()
@@ -70,6 +71,9 @@ def publish(c, report, plan):
     partial=bool(report.get("incomplete_professions"))
     if partial and missing and old_id:
         raise ValueError("Missing profession inventory")
+    if any(rid in old_rows and not old_rows[rid]["definition"].get("mechanics_issue")
+           for rid in report.get("unknown_mechanics",[])):
+        raise ValueError("Recipe mechanics unknown")
     detail=(f"Partial Blizzard inventory: {len(report.get('incomplete_professions',[]))} unsupported professions; "
             f"{len(report.get('unknown_mechanics',[]))} recipes with unknown mechanics"
             if partial or report.get("unknown_mechanics") else "Direct Blizzard API inventory; game-wide completeness not verified")

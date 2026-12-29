@@ -5,6 +5,7 @@ from .full_capture import MARKET
 from .full_job import run_full_job
 from .full_store import latest_full_market
 from .http import TransportError
+from .diagnostics import event, fault
 from .item_visuals import localized_text, safe_icon_url, tooltip_metadata
 from .statistics import Offer
 from psycopg.types.json import Jsonb
@@ -50,10 +51,23 @@ def metadata(doc, ident, locale):
             "binding":binding,"tooltip":tooltip_metadata(doc,locale)}
 
 
-def refresh_market_metadata(s,blizzard,limit=24):
+def refresh_market_metadata(s,blizzard,limit=48):
     if not s.blizzard_id or not s.blizzard_secret:
         return "Blizzard-Zugangsdaten fehlen"
     with connect(s) as c:
+        paused=c.execute("""SELECT EXISTS(SELECT 1 FROM runtime_diagnostics WHERE market=%s
+          AND component='metadata' AND reason='rate_limited' AND recorded_at+retry_after_seconds*interval '1 second'>now()) AS paused""",(s.market,)).fetchone()["paused"]
+        if paused:
+            return "Blizzard-Metadaten: Retry-After aktiv"
+        # Reuse only independently verified Blizzard names/icons from the old
+        # collector, never guessed or third-party metadata. The new queue still
+        # refreshes full metadata and both languages.
+        c.execute("""UPDATE market_items i SET name_de=n.name FROM item_metadata n WHERE i.name_de IS NULL
+          AND n.item_id=i.item_id AND n.region=%s AND n.locale='de_DE' AND n.status='ok' AND n.name IS NOT NULL""",(s.region,))
+        c.execute("""UPDATE market_items i SET name_en=n.name FROM item_metadata n WHERE i.name_en IS NULL
+          AND n.item_id=i.item_id AND n.region=%s AND n.locale='en_GB' AND n.status='ok' AND n.name IS NOT NULL""",(s.region,))
+        c.execute("""UPDATE market_items i SET icon_url=v.icon_url FROM item_visual_metadata v
+          WHERE i.icon_url IS NULL AND v.item_id=i.item_id AND v.region=%s AND v.locale=%s AND v.icon_url IS NOT NULL""",(s.region,s.item_locale))
         pending=c.execute("""SELECT i.item_id FROM market_items i
           LEFT JOIN full_market_state f ON f.market=%s
           LEFT JOIN full_market_item_history h ON h.observation_id=f.observation_id AND h.item_id=i.item_id
@@ -61,6 +75,18 @@ def refresh_market_metadata(s,blizzard,limit=24):
           ORDER BY (i.last_attempt IS NOT NULL),coalesce(h.units,0) DESC,i.item_id LIMIT %s""",(MARKET,limit)).fetchall()
     done=0
     start=time.monotonic()
+    def get(path,locale):
+        # At most ten requests/sec from this job, plus the separate bounded
+        # recipe traversal. On 429, persist server-directed backoff.
+        time.sleep(0.1)
+        try:
+            return blizzard.get(path,namespace="static",locale=locale)
+        except TransportError as exc:
+            if str(exc)=="Upstream HTTP 429":
+                reason,http,retry=fault(exc)
+                with connect(s) as c:
+                    event(c,s.market,"metadata","refresh","error",reason=reason,http_status=http,retry_after_seconds=max(300,retry),count=done)
+            raise
     for row in pending:
         if time.monotonic()-start>25:
             break
@@ -68,7 +94,7 @@ def refresh_market_metadata(s,blizzard,limit=24):
         docs={}
         for locale in ("de_DE","en_GB"):
             try:
-                doc,_=blizzard.get(f"/data/wow/item/{ident}",namespace="static",locale=locale)
+                doc,_=get(f"/data/wow/item/{ident}",locale)
                 docs[locale]=metadata(doc,ident,locale)
             except TransportError as exc:
                 if str(exc)!="Upstream HTTP 404":
@@ -77,7 +103,7 @@ def refresh_market_metadata(s,blizzard,limit=24):
         icon=None
         if docs:
             try:
-                media,_=blizzard.get(f"/data/wow/media/item/{ident}",namespace="static",locale=s.item_locale)
+                media,_=get(f"/data/wow/media/item/{ident}",s.item_locale)
                 if isinstance(media,dict) and media.get("id")==ident and isinstance(media.get("assets"),list):
                     icon=next((url for a in media["assets"] if isinstance(a,dict) and a.get("key")=="icon" and (url:=safe_icon_url(a.get("value")))),None)
             except TransportError as exc:

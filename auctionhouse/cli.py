@@ -27,6 +27,8 @@ def main():
     diff=sub.add_parser("recipe-diff",help="Read-only diff of two staged recipe import runs")
     diff.add_argument("current_run",type=int)
     diff.add_argument("--previous-run",type=int)
+    direct=sub.add_parser("recipe-sync",help="Inspect or execute the due official Blizzard recipe job")
+    direct.add_argument("--apply",action="store_true",help="Run only when due; obey live lock and upstream retry delay")
     confirm=sub.add_parser("confirm-effective")
     confirm.add_argument("event_id",type=int)
     confirm.add_argument("utc_timestamp",help="Verified ISO 8601 timestamp with timezone")
@@ -81,6 +83,30 @@ def main():
     s=load()
     if args.command=="init":
         initialize(s)
+        return
+    if args.command=="recipe-sync":
+        import json
+        from .recipe_sync import state,sync_once
+        from .recipe_discovery import plan_discovery
+        from .blizzard import Blizzard
+        if args.apply:
+            if not s.recipes_enabled or not s.blizzard_id or not s.blizzard_secret:
+                parser.error("Direct Blizzard recipe synchronization is not configured")
+            initialize(s)
+            result=sync_once(s,Blizzard(s))
+            print(json.dumps({"status":result,"source":"blizzard_api"}))
+            if result=="error": parser.exit(1)
+        else:
+            with connect(s) as c:
+                c.execute("SET TRANSACTION READ ONLY")
+                prior=state(c)
+                at=now()
+                plan=plan_discovery(at,last_daily_slot=prior["daily_slot"] if prior else None,
+                                    last_full_slot=prior["weekly_slot"] if prior else None)
+                print(json.dumps({"dry_run":True,"source":"blizzard_api","enabled":s.recipes_enabled,
+                                  "configured":bool(s.blizzard_id and s.blizzard_secret),
+                                  "last_status":prior["status"] if prior else None,
+                                  "retry_after":prior["next_attempt"] if prior else None,"plan":plan},default=str))
         return
     if args.command=="ai-status":
         print(f"Anbieter: {s.provider}; Modell: {s.model or '—'}")

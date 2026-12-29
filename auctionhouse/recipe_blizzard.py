@@ -123,6 +123,7 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         phase=("index" if path.endswith("/profession/index") else "skill-tier" if "/skill-tier/" in path
                else "recipe" if "/recipe/" in path else "profession")
         last_phase=phase
+        requested.append(path)
         try:
             doc, _ = client.get(path, namespace="static", locale=locale)
         except TransportError as exc:
@@ -136,7 +137,6 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         links = doc.get("_links", {})
         if not isinstance(links, dict) or "next" in links or "next" in doc or "next_page" in doc:
             raise ValueError("Unverified paginated API response")
-        requested.append(path)
         if observer and (phase=="index" or len(requested)%100==0):
             observer(phase,"progress",None,len(requested))
         return doc
@@ -191,16 +191,28 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         if len(requested)+len(memberships)>request_budget:
             raise ValueError("Request budget cannot cover discovered inventory")
         records=[]
+        if observer:
+            observer("inventory","progress",None,len(memberships))
         for rid in sorted(memberships):
-            doc=get(f"/data/wow/recipe/{rid}",rid)
+            doc=None
             try:
+                doc=get(f"/data/wow/recipe/{rid}",rid)
+            except TransportError as exc:
+                # An index-listed ID remains valid discovery evidence if the
+                # individual official resource is missing. All other errors
+                # (including 429) abort the run and preserve the previous catalog.
+                if not allow_partial or str(exc)!="Upstream HTTP 404": raise
+            try:
+                if doc is None: raise ValueError("Recipe mechanics unknown")
                 record=recipe_record(doc,rid,locale)
             except ValueError:
                 if not allow_partial: raise
                 # A verified resource identity is still an API recipe. Unknown
                 # mechanics must not be used by the calculator.
+                try: label=name(doc.get("name"),locale) if doc else None
+                except ValueError: label=None
                 record={"blizzard_recipe_id":rid,"spell_id":None,
-                        "name":name(doc.get("name"),locale),"outputs":{},
+                        "name":label,"outputs":{},
                         "crafted_quantity":None,"reagents":None,"unmapped_fields":[],
                         "mechanics_issue":True}
                 unknown_mechanics.append(rid)
