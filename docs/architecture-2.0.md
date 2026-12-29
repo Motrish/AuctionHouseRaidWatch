@@ -9,7 +9,7 @@ Bestandsaudit gegen `524be02a23b326676a13067eb6e2c4c5344f5692`:
 | Komponente | Befund / Entscheidung |
 | --- | --- |
 | `config.py`, `.env.example`, `blizzard.py` | Nur EU/Ruleset 2/Haus 111/Allianz konfigurieren; bisheriges Marktformat beibehalten, Indexprüfung erhalten. Live-Abnahme in #13. |
-| `catalog.py`, `data/`, `crafting.py` | Legacy-Dateien inkl. Quellenattribution bleiben bis zum validierten Import in #14/#16/#19; keine zweite Anwendungs-DB. |
+| `catalog.py`, `data/`, `crafting.py` | Legacy-Rezeptdatei inkl. Quellenattribution ausschließlich historisch; aktive Quellen nur Blizzard direkt (#14/#16/#19); keine zweite Anwendungs-DB. |
 | `db.py`, `schema.sql` | Bestehende Tabellen/FKs unverändert. Neue Migration wird transaktional versioniert. Snapshot-Abdeckung explizit. |
 | `worker.py`, `app.py`, API/CLI | Eigenständige Schnittstellen; Produktname aktualisiert, bestehende Routen und Datenstand kompatibel. |
 | Templates, CSS, JS | Aktives Branding AuctionHouse; Design-Neubau in #11, bestehende isolierte Tooltip-Schnittstelle unverändert. |

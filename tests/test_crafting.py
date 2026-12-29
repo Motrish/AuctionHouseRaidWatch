@@ -1,5 +1,5 @@
 import unittest
-from auctionhouse.catalog import load_catalog
+from auctionhouse.catalog import load_catalog, load_archived_catalog
 from auctionhouse.crafting import quotes, comparison, recipe_signature
 from auctionhouse.statistics import Offer
 from auctionhouse.news import news_delta
@@ -7,7 +7,11 @@ from auctionhouse.news import news_delta
 
 class CraftingTests(unittest.TestCase):
     def setUp(self):
-        self.catalog=load_catalog()
+        self.catalog=load_archived_catalog()
+
+    def test_active_catalog_has_no_archived_recipes(self):
+        self.assertTrue(all(not row.get("recipes") for row in load_catalog().values()))
+        self.assertEqual(set(load_catalog()), set(self.catalog))
 
     def test_forever_recipe_and_depth(self):
         recipe=self.catalog[13444]["recipes"][0]

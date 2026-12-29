@@ -1,4 +1,18 @@
-# Forever recipe ingestion — offline source contract (#16, first slice)
+# Forever recipe ingestion (#10, #16, #17)
+
+## Current decision — direct Blizzard only (29 December 2026)
+
+The active recipe source is exclusively the official Blizzard Game Data API in `static-forever-eu`. No UmbralMarket, Profit, Wowhead or client-export fallback or merge is permitted for the active recipe catalog. The older source-bundle commands and reports below are archived staging/audit tooling only, not the current publication contract. The 49 previous variants are only available via the explicit historical loader for tests/quote reproduction; the web app and worker use the item-only bootstrap until verified direct recipe publication exists. Historical database quotes are not deleted or rewritten.
+
+Start with the four-request sample below, then (only with a dedicated registered test application and authorized source access) use the isolated direct collector:
+
+```sh
+python -m auctionhouse.recipe_blizzard --execute-test-collect --locale en_GB --request-budget 5000 > blizzard-recipes.json
+```
+
+Supply credentials via a secure local environment using `AH_RECIPE_PROBE_CLIENT_ID` and `AH_RECIPE_PROBE_CLIENT_SECRET`. Do not share secrets or raw export files in GitHub or chat. The collector walks the official profession index, every returned profession and tier, and each unique recipe ID; it preserves tier/category memberships and separate API recipe and spell identities (unknown spell IDs remain null). Request budget, minimum spacing (250 ms), fixed EU host, exact namespace and stop-on-error prevent unbounded or cross-source requests. Unknown quantities, missing reagents/effects, and faction-specific crafted items remain explicit. A successfully enumerated API inventory is not proof of all in-game recipes or exact build/hotfix coverage; publication remains false. An error produces no successful JSON export. Do not overwrite any last-known-good inventory with a failed command; use a new temporary filename when capturing. This output is intentionally not accepted by the older spell-keyed multi-source staging format. A distinct versioned direct store, verified atomic publication and daily/weekly job wiring are remaining work.
+
+## Historical source contract (superseded for active publication)
 
 The existing catalog (`auctionhouse/data/recipes.json`) is a **49-variant legacy catalog**, not the set of all Forever recipes. No external mass download is enabled by this change. Source approval and real inventory/field evidence remain open in #10. No new real recipe is claimed merely because a synthetic test passes.
 
@@ -31,7 +45,7 @@ Once an isolated/test database is initialized and the operator has verified sour
 python -m auctionhouse.cli recipe-stage --confirm-authorized-staging /authorized-exports/wowhead.json /authorized-exports/client.json /authorized-exports/api.json
 ```
 
-This explicit flag authorizes **staging only**, not production publishing or external source access. Without it no settings or database access occurs. A single transaction with an advisory lock stores source coverage and immutable run entries, deduplicates identical source bundles by hash and recipe revisions by spell/build/content hash, and writes normalized reagent, output and learn-source rows. Quarantined recipes retain conflict details but have no active revision. Identical recipe content from a new observation points to the same revision; a changed recipe has a new revision. Unavailable or partial sources do not delete, overwrite or publish prior data. `staged_run` reads one run and its evidence; it never reports published or externally authorized. The legacy tables, catalog and historical quotes are unchanged. The production portal remains legacy-only pending the approved source audit and a separate atomic publish/read path.
+This explicit flag authorizes **staging only**, not production publishing or external source access. Without it no settings or database access occurs. A single transaction with an advisory lock stores source coverage and immutable run entries, deduplicates identical source bundles by hash and recipe revisions by spell/build/content hash, and writes normalized reagent, output and learn-source rows. Quarantined recipes retain conflict details but have no active revision. Identical recipe content from a new observation points to the same revision; a changed recipe has a new revision. Unavailable or partial sources do not delete, overwrite or publish prior data. `staged_run` reads one run and its evidence; it never reports published or externally authorized. The legacy tables, catalog and historical quotes are unchanged. At that earlier stage the production portal was legacy-only; this is superseded by the direct-Blizzard-only decision above.
 
 ## Offline converter for the client-derived Profit export (third slice)
 

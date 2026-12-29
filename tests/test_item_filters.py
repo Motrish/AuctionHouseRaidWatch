@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 from unittest.mock import Mock,patch
 from auctionhouse.app import create_app
 from auctionhouse.blizzard import Blizzard
-from auctionhouse.catalog import load_catalog,present_catalog
+from auctionhouse.catalog import load_catalog,load_archived_catalog,present_catalog
 from auctionhouse.config import load
 from auctionhouse.http import TransportError
 from auctionhouse.item_visuals import safe_icon_url,tooltip_metadata,representative_rows,FOREVER_ICONS,forever_icon_url,CATEGORY_REPRESENTATIVES
@@ -42,7 +42,7 @@ class ItemFilterTests(unittest.TestCase):
         self.assertEqual(len(self.table_items(cat.data)),sum(r['category']=='Potions' for r in self.rows))
         self.assertEqual(self.table_items(self.client.get('/items?category=Potions&item=13510').data),self.table_items(cat.data))
         self.assertEqual(len(self.table_items(self.client.get('/items').data)),len(self.rows))
-    def test_market_navigation_and_legacy_professions(self):
+    def test_market_navigation_and_blizzard_only_professions(self):
         for path, active in [('/items','/items'),('/items/13444','/items'),('/professions','/professions')]:
             r=self.client.get(path);self.assertEqual(r.status_code,200)
             tags=Markup(r.data).tags
@@ -50,14 +50,13 @@ class ItemFilterTests(unittest.TestCase):
             self.assertTrue(any(v.get('id')=='global-item-search' for t,v in tags))
             self.assertIn('EU · PvE · Allianz'.encode(),r.data)
         r=self.client.get('/professions')
-        self.assertIn(b'Legacy-Katalog: 49',r.data)
-        self.assertEqual(len(self.table_items(r.data)),49)
-        r=self.client.get('/professions?profession=cooking')
-        self.assertEqual(len(self.table_items(r.data)),3)
-        r=self.client.get('/professions?profession=cooking&q=unbekannt')
+        self.assertIn(b'Blizzard Game Data API',r.data)
+        self.assertIn(b'Noch kein verifizierter Direktimport',r.data)
         self.assertEqual(self.table_items(r.data),[])
-        self.assertIn(b'Keine passenden Rezepte',r.data)
-        self.assertEqual(len(self.table_items(self.client.get('/professions?profession=invalid').data)),49)
+        for params in ('?profession=cooking', '?profession=cooking&q=unbekannt', '?profession=invalid'):
+            response=self.client.get('/professions'+params)
+            self.assertEqual(self.table_items(response.data),[])
+            self.assertIn(b'Keine passenden Rezepte',response.data)
     def test_operator_controls_not_exposed_to_public_readers(self):
         from datetime import datetime, timezone
         from base64 import b64encode
@@ -96,8 +95,14 @@ class ItemFilterTests(unittest.TestCase):
         details=[v for t,v in tags if 'data-chart-detail' in v]
         self.assertEqual(len(details),len(self.rows))
         self.assertEqual([v['data-chart-detail'] for v in details if 'hidden' not in v],['13444'])
-        self.assertIn(b'data-material-id="13463" data-material-quantity="3"',r.data)
-        self.assertIn(b'data-material-id="8925" data-material-quantity="1"',r.data)
+        self.assertNotIn(b'data-material-id=',r.data)
+        # Explicit historical fixture still exercises the material markup.
+        archived=load_archived_catalog()
+        historical=[{**row, "recipes":archived[row["item_id"]].get("recipes",[])} for row in self.rows]
+        with patch("auctionhouse.app.overview", return_value=(None,historical)):
+            fixture=self.client.get("/")
+        self.assertIn(b'data-material-id="13463" data-material-quantity="3"',fixture.data)
+        self.assertIn(b'data-material-id="8925" data-material-quantity="1"',fixture.data)
         self.assertEqual(self.client.get('/items/13444').status_code,200)
     def test_wowhead_frame_isolation_and_locale(self):
         page=self.client.get('/items?category=Potions&item=13444')

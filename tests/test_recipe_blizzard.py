@@ -1,0 +1,115 @@
+from copy import deepcopy
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from auctionhouse.http import TransportError
+from auctionhouse.recipe_blizzard import capture, recipe_record
+
+
+class Client:
+    def __init__(self):
+        self.s = SimpleNamespace(region="eu")
+        # Synthetic contract fixtures; not real Forever recipe data.
+        self.docs = {
+            "/data/wow/profession/index": {"professions": [{"id": 1}, {"id": 2}]},
+            "/data/wow/profession/1": {"id": 1, "name": "Fixture", "skill_tiers": [{"id": 9}]},
+            "/data/wow/profession/2": {"id": 2, "skill_tiers": []},
+            "/data/wow/profession/1/skill-tier/9": {"id": 9, "categories": [
+                {"name": "One", "recipes": [{"id": 345}, {"id": 999999}]},
+                {"name": "Two", "recipes": [{"id": 345}]}]},
+            "/data/wow/recipe/345": {"id": 345, "name": "Fixture recipe",
+                "crafted_item": {"id": 9, "key": {"href": "https://example.invalid"}},
+                "crafted_quantity": {"value": 2},
+                "reagents": [{"reagent": {"id": 8}, "quantity": 3}]},
+            "/data/wow/recipe/999999": {"id": 999999, "spell": {"id": 123}},
+        }
+        self.calls = []
+
+    def get(self, path, *, namespace, locale):
+        self.calls.append((path, namespace, locale))
+        doc = self.docs[path]
+        if isinstance(doc, Exception):
+            raise doc
+        return deepcopy(doc), {}
+
+
+class BlizzardCaptureTests(unittest.TestCase):
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_enumerates_all_ids_once_with_no_third_party_or_inferred_spell(self, sleep):
+        client = Client()
+        result = capture(client, approved=True, locale="de_DE")
+        self.assertEqual(result["source"], "blizzard_api")
+        self.assertEqual(result["namespace"], "static-forever-eu")
+        self.assertEqual(result["request_count"], 6)
+        self.assertEqual(len(result["records"]), 2)
+        row, missing = result["records"]
+        self.assertEqual(row["blizzard_recipe_id"], 345)
+        self.assertIsNone(row["spell_id"])
+        self.assertEqual(row["crafted_quantity"], {"minimum": 2, "maximum": 2})
+        self.assertEqual(row["outputs"], {"crafted_item": 9})
+        self.assertEqual(len(row["memberships"]), 2)
+        self.assertEqual(missing["spell_id"], 123)
+        self.assertIsNone(missing["reagents"])
+        self.assertIsNone(missing["crafted_quantity"])
+        self.assertFalse(result["publication_authorized"])
+        self.assertFalse(result["game_completeness_verified"])
+        self.assertIsNone(result["build"])
+        self.assertTrue(all(ns == "static" and loc == "de_DE" for _, ns, loc in client.calls))
+        self.assertEqual(sleep.call_count, 5)
+        self.assertEqual(result["content_sha256"], capture(Client(), approved=True, locale="de_DE")["content_sha256"])
+
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_budget_and_scope_fail_closed(self, _):
+        for kwargs in ({"approved": False}, {"approved": True, "locale": "en_US"},
+                       {"approved": True, "request_budget": 0}, {"approved": True, "interval": 0}):
+            client = Client()
+            with self.assertRaises((PermissionError, ValueError)):
+                capture(client, **kwargs)
+            self.assertEqual(client.calls, [])
+        client = Client()
+        with self.assertRaises(ValueError):
+            capture(client, approved=True, request_budget=5)
+        self.assertEqual(len(client.calls), 4)
+        client = Client()
+        client.s.region = "us"
+        with self.assertRaises(ValueError):
+            capture(client, approved=True)
+        self.assertFalse(client.calls)
+
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_unavailable_rate_limited_or_partial_never_returns_export(self, _):
+        for code in (401, 404, 429, 503):
+            client = Client()
+            client.docs["/data/wow/recipe/345"] = TransportError(f"Upstream HTTP {code}")
+            with self.assertRaisesRegex(TransportError, str(code)):
+                capture(client, approved=True)
+            self.assertEqual(len(client.calls), 5)
+
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_empty_paginated_duplicate_or_wrong_identity_fails(self, _):
+        for path, replacement in (
+            ("/data/wow/profession/index", {"professions": []}),
+            ("/data/wow/profession/index", {"professions": [{"id": 1}, {"id": 1}]}),
+            ("/data/wow/profession/index", {"professions": [{"id": 1}], "_links": {"next": {"href": "https://example.invalid"}}}),
+            ("/data/wow/profession/1", {"id": 2, "skill_tiers": []}),
+            ("/data/wow/profession/1/skill-tier/9", {"id": 9, "categories": []}),
+            ("/data/wow/recipe/345", {"id": 346}),
+        ):
+            client = Client()
+            client.docs[path] = replacement
+            with self.subTest(path=path, replacement=replacement), self.assertRaises(ValueError):
+                capture(client, approved=True)
+
+    def test_unknown_mechanics_and_faction_outputs_not_guessed(self):
+        row = recipe_record({"id": 12, "reagents": [], "alliance_crafted_item": {"id": 3},
+                             "horde_crafted_item": {"id": 4},
+                             "crafted_quantity": {"minimum": 1, "maximum": 3}}, 12, "en_GB")
+        self.assertEqual(row["reagents"], [])
+        self.assertEqual(row["outputs"], {"alliance_crafted_item": 3, "horde_crafted_item": 4})
+        self.assertEqual(row["crafted_quantity"], {"minimum": 1, "maximum": 3})
+        self.assertIsNone(recipe_record({"id": 12, "crafted_quantity": {"average": 2}}, 12, "en_GB")["crafted_quantity"])
+        for bad in ({"id": 12, "crafted_quantity": {"minimum": 3, "maximum": 1}},
+                    {"id": 12, "reagents": [{"reagent": {"id": 1}, "quantity": True}]}):
+            with self.assertRaises(ValueError):
+                recipe_record(bad, 12, "en_GB")
