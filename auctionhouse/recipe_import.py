@@ -115,7 +115,7 @@ def read_manifest(path):
 
 def normalize_manifest(doc):
     shape(doc, ('schema_version', 'source', 'dataset', 'build', 'locale', 'captured_at',
-                'authorization_ref', 'complete', 'inventory', 'records'), ('dataset_revision',))
+                'authorization_ref', 'complete', 'inventory', 'records'), ('dataset_revision', 'excluded', 'adapter_summary'))
     if type(doc['schema_version']) is not int or doc['schema_version'] != 1 or doc['dataset'] != 'forever' or doc['source'] not in SOURCES:
         raise ValueError('Unsupported source, dataset or schema')
     if doc['locale'] != 'en_US':
@@ -143,24 +143,39 @@ def normalize_manifest(doc):
             expected[spell] = profession
     records = {}
     for entry in array(doc['records'], 'records'):
-        shape(entry, ('spell_id', 'profession_id'), tuple(k for k in FIELDS if k != 'profession_id'))
+        shape(entry, ('spell_id', 'profession_id'), tuple(k for k in FIELDS if k != 'profession_id') + ('source_issues',))
         spell = integer(entry['spell_id'], 'spell ID')
         if spell in records:
             raise ValueError('Duplicate recipe spell ID')
         normalized = {k: normalize_field(k, entry[k]) for k in FIELDS if k in entry}
         if normalized['profession_id'] is None:
             raise ValueError('Recipe profession cannot be unknown')
+        normalized['source_issues'] = unique_by([string(v, 'record issue', 200) for v in array(entry.get('source_issues', []), 'record issues', 50)],lambda v:v,'record issue')
         records[spell] = normalized
     wrong = sorted(spell for spell in expected.keys() & records.keys() if records[spell]['profession_id'] != expected[spell])
     missing = sorted(expected.keys() - records.keys())
     extra = sorted(records.keys() - expected.keys())
     if wrong or missing or extra:
         raise ValueError(f'Inventory mismatch: {len(missing)} missing, {len(extra)} extra, {len(wrong)} wrong profession')
-    if doc['complete'] and not records:
-        raise ValueError('Empty complete inventory')
+    excluded = {}
+    for entry in array(doc.get('excluded', []), 'excluded records'):
+        shape(entry, ('spell_id', 'reason', 'profession_ids'))
+        spell = integer(entry['spell_id'], 'excluded spell ID')
+        if spell in excluded or spell in records:
+            raise ValueError('Duplicate or contradictory exclusion')
+        excluded[spell] = {'reason':string(entry['reason'],'exclusion reason',200),
+                           'profession_ids':unique_by([integer(v,'excluded profession ID') for v in array(entry['profession_ids'],'excluded professions',30)],lambda v:v,'excluded profession')}
+    if doc['complete'] and (not records or excluded):
+        raise ValueError('Empty or excluded complete inventory')
+    if 'adapter_summary' in doc:
+        shape(doc['adapter_summary'],('input_rows','duplicate_rows','excluded_distinct'))
+        for k,v in doc['adapter_summary'].items(): integer(v,k,0)
+        summary=doc['adapter_summary']
+        if summary['excluded_distinct']!=len(excluded) or summary['input_rows']!=len(records)+len(excluded)+summary['duplicate_rows']:
+            raise ValueError('Adapter summary does not match recipe inventory')
     return {'source':doc['source'], 'build':build, 'locale':doc['locale'], 'captured_at':stamp.isoformat(),
             'authorization_ref':authorization, 'dataset_revision':revision, 'complete':doc['complete'], 'inventory':inventory,
-            'records':records, 'manifest_hash':digest(doc)}
+            'records':records, 'excluded':excluded, 'adapter_summary':doc.get('adapter_summary'), 'manifest_hash':digest(doc)}
 
 
 def reconcile(documents):
@@ -178,7 +193,7 @@ def reconcile(documents):
         sources[manifest['source']] = manifest
     if not sources or len({m['build'] for m in sources.values()}) != 1:
         raise ValueError('Exports must match a single exact Forever build/hotfix key')
-    spells = sorted(set().union(*(m['records'] for m in sources.values())))
+    spells = sorted(set().union(*(set(m['records'])|set(m['excluded']) for m in sources.values())))
     result = []
     quarantined = []
     coverage = {}
@@ -191,6 +206,8 @@ def reconcile(documents):
         coverage[source].update({'status':'complete' if manifest['complete'] else 'partial',
                                  'profession_counts':{str(k):len(v) for k,v in sorted(manifest['inventory'].items())},
                                  'spell_ids':sorted(manifest['records']),
+                                 'excluded':{str(k):v for k,v in sorted(manifest['excluded'].items())},
+                                 'adapter_summary':manifest['adapter_summary'],
                                  'missing_spell_ids':sorted(set(spells)-manifest['records'].keys())})
     for spell in spells:
         values = {s:m['records'][spell] for s,m in sources.items() if spell in m['records']}
@@ -219,9 +236,12 @@ def reconcile(documents):
                 unresolved.append('crosscheck:'+field)
         if not merged.get('outputs') and merged.get('non_item_result') is not None and not {'wowhead_forever','forever_client'} <= set(provenance.get('non_item_result',{}).get('agreed_sources',[])):
             unresolved.append('crosscheck:non_item_result')
-        if conflict or unresolved:
+        source_issues = {s:v['source_issues'] for s,v in values.items() if v['source_issues']}
+        exclusions = {s:m['excluded'][spell] for s,m in sources.items() if spell in m['excluded']}
+        if conflict or unresolved or source_issues or exclusions:
             quarantined.append({'spell_id':spell,'conflicts':conflict,'unresolved':sorted(set(unresolved)),
-                                'available_sources':sorted(values)})
+                                'available_sources':sorted(values),'source_issues':source_issues,'exclusions':exclusions,
+                                'candidate_fields':merged,'field_provenance':provenance})
             continue
         result.append({'recipe':merged,'digest':digest(merged),'field_provenance':provenance,
                        'available_sources':sorted(values),

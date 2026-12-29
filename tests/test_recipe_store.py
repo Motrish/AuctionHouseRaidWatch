@@ -97,5 +97,21 @@ class RecipeStageIntegration(unittest.TestCase):
         with connect(self.s) as c:
             self.assertEqual(c.execute('SELECT count(*) n FROM recipe_outputs').fetchone()['n'],0)
             self.assertEqual(staged_run(c,one.run_id)['entries'][0]['definition']['non_item_result'],{'effect_id':900010008})
-            self.assertEqual(staged_run(c,two.run_id)['entries'][0]['status'],'quarantined')
+            pending=staged_run(c,two.run_id)['entries'][0]
+            self.assertEqual(pending['status'],'quarantined')
+            self.assertEqual(pending['evidence']['candidate_fields']['non_item_result'],{'effect_id':900010008})
+            self.assertIsNone(pending['definition'])
             self.assertIsNone(staged_run(c,999999999))
+
+    def test_partial_client_mechanics_and_cross_profession_exclusion_are_reviewable(self):
+        from auctionhouse.db import connect
+        from test_recipe_client_export import convert, sample
+        first=sample(); multi=sample(900000002); other={**multi,'profession':'Leatherworking'}
+        result=stage_recipe_bundle(self.s,[convert([first,multi,other])],approved=True)
+        self.assertEqual((result.discovered,result.validated,result.quarantined),(2,0,2))
+        with connect(self.s) as c:
+            entries=staged_run(c,result.run_id)['entries']
+            self.assertEqual(entries[0]['evidence']['candidate_fields']['outputs'][0]['min_quantity'],2)
+            self.assertEqual(entries[1]['evidence']['exclusions']['forever_client']['profession_ids'],[165,202])
+            self.assertIsNone(entries[0]['definition'])
+            self.assertEqual(c.execute('SELECT count(*) n FROM recipe_revisions').fetchone()['n'],0)

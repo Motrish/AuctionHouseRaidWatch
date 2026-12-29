@@ -19,6 +19,11 @@ def main():
     staged=sub.add_parser("recipe-stage",help="Stage authorized local recipe exports; never publish")
     staged.add_argument("exports",nargs="+")
     staged.add_argument("--confirm-authorized-staging",action="store_true",help="Operator confirms source storage authorization and target database")
+    client=sub.add_parser("recipe-convert-profit",help="Convert a local client-derived export into a partial source manifest")
+    client.add_argument("export")
+    client.add_argument("--captured-at",required=True)
+    client.add_argument("--authorization-ref",required=True)
+    client.add_argument("--build-key",help="Verified build+hotfix revision; omit if unknown")
     confirm=sub.add_parser("confirm-effective")
     confirm.add_argument("event_id",type=int)
     confirm.add_argument("utc_timestamp",help="Verified ISO 8601 timestamp with timezone")
@@ -31,6 +36,16 @@ def main():
         except (OSError, ValueError, TypeError) as exc:
             parser.exit(2,f"Recipe audit rejected: {exc}\n")
         print(json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True,allow_nan=False))
+        return
+    if args.command=="recipe-convert-profit":
+        import json
+        from .recipe_import import read_manifest
+        from .recipe_client_export import convert_profit
+        try:
+            result=convert_profit(read_manifest(args.export),captured_at=args.captured_at,authorization_ref=args.authorization_ref,build_key=args.build_key)
+        except (OSError,ValueError,TypeError,KeyError) as exc:
+            parser.exit(2,f"Client candidate rejected: {exc}\n")
+        print(json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True,allow_nan=False))
         return
     if args.command=="recipe-stage":
         import json
