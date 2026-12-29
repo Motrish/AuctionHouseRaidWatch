@@ -72,10 +72,10 @@ class Integration(unittest.TestCase):
         self.assertEqual(client.get("/items/999999999").status_code,404)
         self.assertEqual(client.get("/api/v1/items/13444/history?days=999").status_code,400)
         self.assertIn("default-src 'self'",client.get("/").headers["Content-Security-Policy"])
-        ai_settings=replace(s,provider="openai",model="test",ai_key="not-real")
+        ai_settings=replace(s,provider="openai",model="test",ai_key="not-real",operator_token="test-operator-token-"*3)
         ai_client=create_app(ai_settings).test_client()
         for _ in range(2):
-            self.assertEqual(ai_client.post("/api/v1/items/13444/analysis",json={},headers={"Origin":s.public_origin}).status_code,202)
+            self.assertEqual(ai_client.post("/api/v1/items/13444/analysis",json={},headers={"Origin":s.public_origin,"Authorization":"Bearer "+ai_settings.operator_token}).status_code,202)
         with connect(s) as c:
             self.assertEqual(c.execute("SELECT count(*) AS n FROM item_jobs WHERE market=%s",(s.market,)).fetchone()["n"],1)
 

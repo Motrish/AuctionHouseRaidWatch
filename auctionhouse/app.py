@@ -1,6 +1,7 @@
 """Standalone HTTP adapter. No credentials in browser. All mutation narrowly scoped."""
 from datetime import timedelta
-from flask import Flask,render_template,request,jsonify,abort
+from hmac import compare_digest
+from flask import Flask,render_template,request,jsonify,abort,redirect,url_for
 from . import __version__
 from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
@@ -17,6 +18,35 @@ def create_app(settings=None):
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
         wowhead_tooltips=s.wowhead_tooltips,category_labels=CATEGORY_LABELS,all_filter_icon={"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+
+    def operator_authenticated():
+        # Authentication is independent of request Origin and proxy headers.
+        auth = request.authorization
+        if not s.operator_token or not auth:
+            return False
+        supplied = auth.token if auth.type == "bearer" else (
+            auth.password if auth.type == "basic" and auth.username == "operator" else None)
+        return bool(supplied and compare_digest(supplied.encode(), s.operator_token.encode()))
+
+    @app.context_processor
+    def operator_context():
+        return {"operator_authenticated": operator_authenticated(),
+                "operator_configured": bool(s.operator_token)}
+
+    @app.before_request
+    def protect_mutations():
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            if not operator_authenticated() or request.headers.get("Origin") != s.public_origin:
+                abort(403)
+
+    @app.get("/operator")
+    def operator_login():
+        if not s.operator_token:
+            abort(403)
+        if not operator_authenticated():
+            return ("Operator-Anmeldung erforderlich", 401,
+                    {"WWW-Authenticate": 'Basic realm="AuctionHouse Operator", charset="UTF-8"'})
+        return redirect(url_for("dashboard"), code=303)
 
     @app.after_request
     def headers(response):
@@ -182,10 +212,12 @@ def create_app(settings=None):
 
     @app.post("/api/v1/items/<int:item_id>/analysis")
     def request_analysis(item_id):
-        # Standalone UI has no login; require a same-origin JSON request. Reverse proxy
-        # must restrict network access. The worker enforces an independent global budget.
-        if request.headers.get("Origin")!=s.public_origin or not request.is_json:
+        # The global mutation gate requires operator authentication and exact Origin.
+        # Reading the JSON body enforces MAX_CONTENT_LENGTH; accept no arbitrary inputs.
+        if not request.is_json:
             abort(403)
+        if request.get_json() != {}:
+            abort(400)
         if item_id not in catalog:
             abort(404)
         if not s.ai_enabled:

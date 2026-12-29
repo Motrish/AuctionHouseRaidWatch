@@ -58,6 +58,28 @@ class ItemFilterTests(unittest.TestCase):
         self.assertEqual(self.table_items(r.data),[])
         self.assertIn(b'Keine passenden Rezepte',r.data)
         self.assertEqual(len(self.table_items(self.client.get('/professions?profession=invalid').data)),49)
+    def test_operator_controls_not_exposed_to_public_readers(self):
+        from datetime import datetime, timezone
+        from base64 import b64encode
+        token = "fixture-only-operator-token-" * 2
+        settings = replace(load(), operator_token=token, provider="openai", model="fixture", ai_key="not-real")
+        row = next(r for r in self.rows if r["item_id"] == 13444)
+        row["market"] = 10000
+        shot = {"id": 1, "observed_at": datetime.now(timezone.utc), "source_at": None}
+        with patch("auctionhouse.app.overview", return_value=(shot,self.rows)):
+            client = create_app(settings).test_client()
+            public = client.get("/items/13444")
+            self.assertIn(b"Als Operator anmelden",public.data)
+            self.assertNotIn(b'id="analyze"',public.data)
+            self.assertNotIn(token.encode(),public.data)
+            basic="Basic "+b64encode(("operator:"+token).encode()).decode()
+            operator = client.get("/items/13444",headers={"Authorization": basic})
+            self.assertEqual(operator.status_code,200)
+            self.assertIn(b'id="analyze"',operator.data)
+            self.assertNotIn(token.encode(),operator.data)
+            unconfigured = create_app(replace(settings,operator_token="")).test_client().get("/items/13444")
+            self.assertNotIn(b'id="analyze"',unconfigured.data)
+            self.assertIn("ohne Operator-Konfiguration gesperrt".encode(),unconfigured.data)
     def test_search_and_tooltip_safe(self):
         for query in ('Major+Mana+Potion','Erheblicher+Manatrank','13444'):
             r=self.client.get('/items?q='+query);self.assertEqual(self.table_items(r.data),['/items/13444'])
