@@ -77,6 +77,64 @@ MIGRATIONS = (
             detail text NOT NULL
         );
     """),
+    (4, "recipe_import_staging", """
+        CREATE TABLE recipe_import_runs (
+            id bigserial PRIMARY KEY,
+            bundle_hash text NOT NULL UNIQUE CHECK(length(bundle_hash)=64),
+            build text NOT NULL,
+            staged_at timestamptz NOT NULL DEFAULT now(),
+            source_coverage jsonb NOT NULL,
+            discovered integer NOT NULL CHECK(discovered>=0),
+            validated integer NOT NULL CHECK(validated>=0),
+            quarantined integer NOT NULL CHECK(quarantined>=0),
+            complete_candidate boolean NOT NULL,
+            CHECK(discovered=validated+quarantined)
+        );
+        CREATE TABLE profession_catalog (
+            id integer PRIMARY KEY CHECK(id>0)
+        );
+        CREATE TABLE recipe_catalog (
+            spell_id integer PRIMARY KEY CHECK(spell_id>0)
+        );
+        CREATE TABLE recipe_revisions (
+            id bigserial PRIMARY KEY,
+            spell_id integer NOT NULL REFERENCES recipe_catalog(spell_id),
+            profession_id integer NOT NULL REFERENCES profession_catalog(id),
+            build text NOT NULL, content_hash text NOT NULL CHECK(length(content_hash)=64),
+            definition jsonb NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            UNIQUE(spell_id,build,content_hash), UNIQUE(id,spell_id)
+        );
+        CREATE INDEX recipe_revisions_profession ON recipe_revisions(profession_id,spell_id);
+        CREATE TABLE recipe_reagents (
+            revision_id bigint NOT NULL REFERENCES recipe_revisions(id),
+            item_id integer NOT NULL CHECK(item_id>0), quantity integer NOT NULL CHECK(quantity>0),
+            PRIMARY KEY(revision_id,item_id)
+        );
+        CREATE TABLE recipe_outputs (
+            revision_id bigint NOT NULL REFERENCES recipe_revisions(id),
+            item_id integer NOT NULL CHECK(item_id>0), min_quantity integer NOT NULL CHECK(min_quantity>0),
+            max_quantity integer NOT NULL CHECK(max_quantity>=min_quantity), PRIMARY KEY(revision_id,item_id)
+        );
+        CREATE INDEX recipe_outputs_item ON recipe_outputs(item_id,revision_id);
+        CREATE TABLE recipe_learn_sources (
+            revision_id bigint NOT NULL REFERENCES recipe_revisions(id),
+            kind text NOT NULL CHECK(kind IN ('trainer','drop','vendor','reputation','quest','specialization','other')),
+            source_id integer NOT NULL CHECK(source_id>0), PRIMARY KEY(revision_id,kind,source_id)
+        );
+        CREATE TABLE recipe_import_entries (
+            run_id bigint NOT NULL REFERENCES recipe_import_runs(id),
+            spell_id integer NOT NULL CHECK(spell_id>0),
+            status text NOT NULL CHECK(status IN ('validated','quarantined')),
+            revision_id bigint,
+            evidence jsonb NOT NULL,
+            api_core_verified boolean NOT NULL,
+            CHECK((status='validated' AND revision_id IS NOT NULL) OR
+                  (status='quarantined' AND revision_id IS NULL AND NOT api_core_verified)),
+            FOREIGN KEY(revision_id,spell_id) REFERENCES recipe_revisions(id,spell_id),
+            PRIMARY KEY(run_id,spell_id)
+        );
+    """),
 )
 
 

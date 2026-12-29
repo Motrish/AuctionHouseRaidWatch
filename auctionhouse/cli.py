@@ -16,6 +16,9 @@ def main():
     sub.add_parser("ai-test",help="Perform one quota-accounted KI API test")
     recipes=sub.add_parser("recipe-audit",help="Validate and compare authorized local Forever recipe exports (read-only)")
     recipes.add_argument("exports",nargs="+",help="Local JSON manifests; not URLs")
+    staged=sub.add_parser("recipe-stage",help="Stage authorized local recipe exports; never publish")
+    staged.add_argument("exports",nargs="+")
+    staged.add_argument("--confirm-authorized-staging",action="store_true",help="Operator confirms source storage authorization and target database")
     confirm=sub.add_parser("confirm-effective")
     confirm.add_argument("event_id",type=int)
     confirm.add_argument("utc_timestamp",help="Verified ISO 8601 timestamp with timezone")
@@ -28,6 +31,19 @@ def main():
         except (OSError, ValueError, TypeError) as exc:
             parser.exit(2,f"Recipe audit rejected: {exc}\n")
         print(json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True,allow_nan=False))
+        return
+    if args.command=="recipe-stage":
+        import json
+        from dataclasses import asdict
+        from .recipe_import import read_manifest
+        from .recipe_store import stage_recipe_bundle
+        if not args.confirm_authorized_staging:
+            parser.error("Staging requires --confirm-authorized-staging; use recipe-audit for dry-run")
+        try:
+            staged=stage_recipe_bundle(load(),[read_manifest(path) for path in args.exports],approved=True)
+        except (OSError,ValueError,TypeError) as exc:
+            parser.exit(2,f"Recipe staging rejected: {exc}\n")
+        print(json.dumps({**asdict(staged),"published":False,"authorization_verified":False},sort_keys=True))
         return
     s=load()
     if args.command=="init":
