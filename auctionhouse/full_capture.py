@@ -88,7 +88,7 @@ def make_capture(regular, regular_headers, regular_fetched, commodities, commodi
         raise TransportError("Invalid or ambiguous full-market listing payload") from None
     return FullCapture(MARKET, r, c, offers)
 
-def fetch_full_market(blizzard, *, clock=lambda: datetime.now(UTC)):
+def fetch_full_market(blizzard, *, clock=lambda: datetime.now(UTC), observer=None):
     """Revalidate index per capture; retry authentication on 401 only once.
 
     Non-auth errors propagate without fast retries (429/5xx/transport);
@@ -96,19 +96,28 @@ def fetch_full_market(blizzard, *, clock=lambda: datetime.now(UTC)):
     """
     check_scope(blizzard.s)
     base = "/data/wow/ruleset/2/auctions"
-    def get(path):
+    def get(path,phase):
         try:
-            return blizzard.get(path, locale="en_GB")
+            try:
+                result=blizzard.get(path, locale="en_GB")
+            except TransportError as exc:
+                if str(exc) != "Upstream HTTP 401":
+                    raise
+                blizzard.token = None
+                result=blizzard.get(path, locale="en_GB")
         except TransportError as exc:
-            if str(exc) != "Upstream HTTP 401":
-                raise
-            # Existing get() clears the cached token; force refresh even for a test adapter.
-            blizzard.token = None
-            return blizzard.get(path, locale="en_GB")
-    index, _ = get(base + "/")
+            if observer:
+                observer(phase,"error",exc,None)
+            raise
+        if observer:
+            body=result[0]
+            count=len(body["auctions"]) if isinstance(body,dict) and isinstance(body.get("auctions"),list) else None
+            observer(phase,"ok",None,count)
+        return result
+    index, _ = get(base + "/", "index")
     verify_index(index)
-    regular, rh = get(base + "/111")
+    regular, rh = get(base + "/111", "regular")
     r_at = clock()
-    commodities, ch = get(base + "/111/commodities")
+    commodities, ch = get(base + "/111/commodities", "commodities")
     c_at = clock()
     return make_capture(regular, rh, r_at, commodities, ch, c_at)

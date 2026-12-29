@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 from .full_capture import MARKET, check_scope, fetch_full_market
 from .full_store import persist
 from .http import TransportError
+from .diagnostics import event, fault
 
 UTC=timezone.utc
 
@@ -67,26 +68,36 @@ def run_full_job(settings, blizzard, *, approved=False, clock=lambda:datetime.no
                 ON CONFLICT(market) DO UPDATE SET last_started=excluded.last_started,status='running',
                    next_attempt=excluded.next_attempt,failures=excluded.failures,detail='capture_started'""",
                 (MARKET,current,crash_recovery,previous_failures))
+        def observe(phase,status,exc,count):
+            reason,http,retry=fault(exc) if exc else (None,None,None)
+            event(c,MARKET,"market",phase,status,reason=reason,http_status=http,count=count,retry_after_seconds=retry)
+        event(c,MARKET,"market","capture","start")
         try:
-            result=fetch(blizzard)
+            result=fetch(blizzard,observer=observe) if fetch is fetch_full_market else fetch(blizzard)
             with c.transaction():
                 stored=persist(c,result)
                 finished=clock()
                 if stored.status=="older":
+                    event(c,MARKET,"market","publish","error",reason="stale_source")
                     return _next_failure(c,finished,previous_failures,settings.poll_minutes,"stale_source")
                 due=finished+timedelta(minutes=settings.poll_minutes)
                 c.execute("""UPDATE full_market_job SET last_completed=%s,last_success=%s,status='ok',
                     failures=0,next_attempt=%s,detail=%s WHERE market=%s""",
                     (finished,finished,due,stored.status,MARKET))
+                event(c,MARKET,"market","publish","ok",reason=stored.status,count=len(result.offers),elapsed_ms=max(0,int((finished-current).total_seconds()*1000)))
                 return JobOutcome(stored.status,stored.observation_id,due)
         except TransportError as exc:
             # Only known categories, not exception bodies, tokens or upstream URLs.
             reason="rate_limited" if str(exc)=="Upstream HTTP 429" else "upstream_error"
             with c.transaction():
+                kind,http,retry=fault(exc)
+                event(c,MARKET,"market","capture","error",reason=kind,http_status=http,retry_after_seconds=retry,elapsed_ms=max(0,int((clock()-current).total_seconds()*1000)))
                 return _next_failure(c,clock(),previous_failures,settings.poll_minutes,reason,
                                      exc.retry_after if reason=="rate_limited" else 0)
-        except (ValueError,psycopg.Error):
+        except (ValueError,psycopg.Error) as exc:
             # Persist rolled back before marking the error. A broken connection can
             # also prevent this write; the committed running lease then protects a restart.
             with c.transaction():
+                kind,http,retry=fault(exc)
+                event(c,MARKET,"market","publish","error",reason=kind,http_status=http,retry_after_seconds=retry)
                 return _next_failure(c,clock(),previous_failures,settings.poll_minutes,"capture_rejected")

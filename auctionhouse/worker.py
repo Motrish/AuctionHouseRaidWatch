@@ -167,8 +167,8 @@ def collect_news(s):
         raise TransportError(summary+"; partial source failure: "+", ".join(errors))
     return summary
 
-def supervised(s,name,interval,callback):
-    if not due(s,name,interval):
+def supervised(s,name,interval,callback,*,force=False):
+    if not force and not due(s,name,interval):
         return
     try:
         detail=callback() or "Completed"
@@ -189,6 +189,7 @@ def run():
     initialize(s)
     catalog=load_catalog()
     blizzard=Blizzard(s)
+    first_full_attempt=True
     # Session-level advisory lock: one scheduler for a market; no duplicate AI jobs.
     while True:
         try:
@@ -202,7 +203,8 @@ def run():
                     lock.execute("SELECT 1")
                     lock.commit()
                     if s.full_market_enabled and s.blizzard_id and s.blizzard_secret:
-                        supervised(s,"capture",s.poll_minutes,lambda:capture_runtime(s,blizzard,catalog))
+                        supervised(s,"capture",s.poll_minutes,lambda:capture_runtime(s,blizzard,catalog),force=first_full_attempt)
+                        first_full_attempt=False
                         supervised(s,"market_metadata",2,lambda:refresh_market_metadata(s,blizzard))
                     else:
                         supervised(s,"capture",s.poll_minutes,lambda:capture(s,blizzard,catalog))

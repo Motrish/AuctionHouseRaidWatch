@@ -90,7 +90,7 @@ def persist(c, capture):
         else:
             groups[o.item_id].append(Offer(o.item_id,o.auction_id,o.quantity,o.effective_unit_price,o.route))
     with c.cursor() as cur:
-        cur.executemany("INSERT INTO market_items(item_id) VALUES(%s) ON CONFLICT DO NOTHING", [(i,) for i in groups])
+        cur.executemany("INSERT INTO market_items(item_id) VALUES(%s) ON CONFLICT DO NOTHING", [(i,) for i in sorted(groups)])
         with cur.copy("""COPY full_market_item_history(observation_id,item_id,units,listings,bid_only_listings,
             minimum,market,maximum,p10,p90,cheap_units,depth20) FROM STDIN""") as cp:
             for i, offers in groups.items():

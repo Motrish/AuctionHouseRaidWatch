@@ -4,6 +4,7 @@ from hmac import compare_digest
 from flask import Flask,render_template,request,jsonify,abort,redirect,url_for
 from . import __version__, market_read, recipe_read
 from .craft_runtime import calculate
+from .diagnostics import recent
 from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
 from .item_visuals import MEDIA_HOSTS,WOWHEAD_ICON_HOST,forever_icon_url,representative_rows
@@ -421,6 +422,12 @@ def create_app(settings=None):
             related=related_news(c,[(event["source_key"],event["revision"])]).get((event["source_key"],event["revision"]),[])
         return render_template("event.html",event=event,checks=checks,catalog=display_catalog,related=related,shot=shot,fresh=is_fresh(shot))
 
+    @app.get("/system/diagnostics")
+    def system_diagnostics():
+        with connect(s) as c:
+            records=recent(c,s.market,100)
+        return jsonify(version=__version__,market=s.market,events=records)
+
     @app.get("/system")
     def system():
         with connect(s) as c:
@@ -435,9 +442,10 @@ def create_app(settings=None):
             market_job=job_state(c) if s.market=="eu:2:111" else None
             recipe_job=state(c)
             direct_run=c.execute("SELECT recipe_count,captured_at FROM blizzard_recipe_runs WHERE id=%s",(recipe_job["run_id"],)).fetchone() if isinstance(recipe_job,dict) and recipe_job.get("run_id") else None
+            diagnostics=recent(c,s.market)
         return render_template("system.html",tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
             last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
-            item_locale=s.item_locale,visual_count=visual_count,full=full,market_job=market_job,recipe_job=recipe_job,direct_run=direct_run,full_enabled=s.full_market_enabled,recipe_enabled=s.recipes_enabled,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))
+            item_locale=s.item_locale,visual_count=visual_count,full=full,market_job=market_job,recipe_job=recipe_job,direct_run=direct_run,diagnostics=diagnostics,full_enabled=s.full_market_enabled,recipe_enabled=s.recipes_enabled,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))
 
     return app

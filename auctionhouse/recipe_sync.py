@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from .blizzard import Blizzard
 from .config import load
 from .db import initialize, now
+from .diagnostics import event, fault
 from .http import TransportError
 from .recipe_blizzard import capture
 from .recipe_discovery import plan_discovery
@@ -63,13 +64,21 @@ def publish(c, report, plan):
         with c.cursor() as cur:
             cur.executemany("""INSERT INTO blizzard_recipe_records(run_id,recipe_id,definition,digest,profession_ids,item_ids,output_ids)
                 VALUES(%s,%s,%s,%s,%s,%s,%s)""",[(run_id,*r) for r in records])
-            cur.executemany("INSERT INTO market_items(item_id) VALUES(%s) ON CONFLICT DO NOTHING",[(i,) for i in item_ids])
+            cur.executemany("INSERT INTO market_items(item_id) VALUES(%s) ON CONFLICT DO NOTHING",[(i,) for i in sorted(item_ids)])
+    # A partial response may populate an empty initial catalog or add information,
+    # but must never replace a previously published inventory with missing IDs.
+    partial=bool(report.get("incomplete_professions"))
+    if partial and missing and old_id:
+        raise ValueError("Missing profession inventory")
+    detail=(f"Partial Blizzard inventory: {len(report.get('incomplete_professions',[]))} unsupported professions; "
+            f"{len(report.get('unknown_mechanics',[]))} recipes with unknown mechanics"
+            if partial or report.get("unknown_mechanics") else "Direct Blizzard API inventory; game-wide completeness not verified")
     # Never delete earlier runs, including records absent from a later inventory.
     c.execute("""UPDATE blizzard_recipe_state SET run_id=%s,last_success=now(),daily_slot=%s,
         weekly_slot=CASE WHEN %s='full' THEN %s ELSE weekly_slot END,next_attempt=%s,
-        status='ok',detail='Direct Blizzard API inventory; game-wide completeness not verified',
+        status='ok',detail=%s,
         added=%s,changed=%s,missing=%s,failures=0 WHERE singleton""",
-        (run_id,plan["daily_slot"],plan["kind"],plan["weekly_slot"],plan["next_daily"],added,changed,missing))
+        (run_id,plan["daily_slot"],plan["kind"],plan["weekly_slot"],plan["next_daily"],detail,added,changed,missing))
     return run_id
 
 
@@ -93,16 +102,24 @@ def sync_once(s, client, *, fetch=capture):
               VALUES(true,now(),%s,'running','Direct Blizzard inventory scan') ON CONFLICT(singleton) DO UPDATE SET
               last_started=now(),next_attempt=excluded.next_attempt,status='running',detail=excluded.detail""",
               (current+timedelta(hours=1),))
+        def observe(phase,status,exc,count):
+            reason,http,retry=fault(exc) if exc else (None,None,None)
+            event(c,s.market,"recipes",phase,status,reason=reason,http_status=http,count=count,retry_after_seconds=retry)
+        event(c,s.market,"recipes","inventory","start")
         try:
             # Always scan the official inventory; no undocumented incremental endpoint.
-            report=fetch(client,approved=True,locale=s.item_locale,request_budget=s.recipe_request_budget,interval=0.35)
+            report=fetch(client,approved=True,locale=s.item_locale,request_budget=s.recipe_request_budget,interval=0.35,**({"observer":observe,"allow_partial":True} if fetch is capture else {}))
             with c.transaction():
                 publish(c,report,plan)
+                event(c,s.market,"recipes","publish","ok",reason="partial_inventory" if report.get("incomplete_professions") or report.get("unknown_mechanics") else "inventory_complete",count=len(report["records"]),elapsed_ms=max(0,int((now()-current).total_seconds()*1000)))
             return "ok"
         except (TransportError,ValueError,TypeError,KeyError,psycopg.Error) as exc:
-            detail=str(exc) if isinstance(exc,TransportError) else "API schema or database rejected"
+            kind,http,_=fault(exc)
+            detail=kind+(f" (HTTP {http})" if http else "")
             retry=max(3600,exc.retry_after if isinstance(exc,TransportError) else 0)
             with c.transaction():
+                kind,http,_=fault(exc)
+                event(c,s.market,"recipes","inventory","error",reason=kind,http_status=http,retry_after_seconds=retry,elapsed_ms=max(0,int((now()-current).total_seconds()*1000)))
                 c.execute("""UPDATE blizzard_recipe_state SET status='error',detail=%s,failures=failures+1,
                     next_attempt=%s WHERE singleton""",(detail,now()+timedelta(seconds=retry)))
             return "error"
