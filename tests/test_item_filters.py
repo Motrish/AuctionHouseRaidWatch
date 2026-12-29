@@ -42,6 +42,22 @@ class ItemFilterTests(unittest.TestCase):
         self.assertEqual(len(self.table_items(cat.data)),sum(r['category']=='Potions' for r in self.rows))
         self.assertEqual(self.table_items(self.client.get('/items?category=Potions&item=13510').data),self.table_items(cat.data))
         self.assertEqual(len(self.table_items(self.client.get('/items').data)),len(self.rows))
+    def test_market_navigation_and_legacy_professions(self):
+        for path, active in [('/items','/items'),('/items/13444','/items'),('/professions','/professions')]:
+            r=self.client.get(path);self.assertEqual(r.status_code,200)
+            tags=Markup(r.data).tags
+            self.assertEqual([v['href'] for t,v in tags if t=='a' and v.get('aria-current')=='page'],[active])
+            self.assertTrue(any(v.get('id')=='global-item-search' for t,v in tags))
+            self.assertIn('EU · PvE · Allianz'.encode(),r.data)
+        r=self.client.get('/professions')
+        self.assertIn(b'Legacy-Katalog: 49',r.data)
+        self.assertEqual(len(self.table_items(r.data)),49)
+        r=self.client.get('/professions?profession=cooking')
+        self.assertEqual(len(self.table_items(r.data)),3)
+        r=self.client.get('/professions?profession=cooking&q=unbekannt')
+        self.assertEqual(self.table_items(r.data),[])
+        self.assertIn(b'Keine passenden Rezepte',r.data)
+        self.assertEqual(len(self.table_items(self.client.get('/professions?profession=invalid').data)),49)
     def test_search_and_tooltip_safe(self):
         for query in ('Major+Mana+Potion','Erheblicher+Manatrank','13444'):
             r=self.client.get('/items?q='+query);self.assertEqual(self.table_items(r.data),['/items/13444'])

@@ -112,6 +112,36 @@ def create_app(settings=None):
                                item_choices=filtered,representatives=representative_rows(rows),categories=categories,
                                category=cat,selected=selected,q=query,shot=shot,fresh=is_fresh(shot))
 
+    @app.get("/professions")
+    def professions():
+        # Transitional, read-only view of the existing legacy catalog. The
+        # versioned full recipe import and calculator are separate work packages.
+        labels = {"alchemy": "Alchemie", "blacksmithing": "Schmiedekunst",
+                  "cooking": "Kochkunst", "enchanting": "Verzauberkunst",
+                  "first-aid": "Erste Hilfe", "engineering": "Ingenieurskunst",
+                  "leatherworking": "Lederverarbeitung", "tailoring": "Schneiderei"}
+        with connect(s) as c:
+            shot, rows = overview(c, s, catalog)
+        recipes = []
+        counts = {}
+        for row in rows:
+            for recipe in row.get("recipes", []):
+                profession = recipe["profession"]
+                counts[profession] = counts.get(profession, 0) + 1
+                recipes.append((recipe, row))
+        selected = request.args.get("profession", "")
+        if selected not in counts:
+            selected = ""
+        query = request.args.get("q", "")[:100].casefold()
+        recipes = [(r, row) for r, row in recipes
+                   if (not selected or r["profession"] == selected)
+                   and (not query or query in r["name"].casefold()
+                        or query in r.get("name_de", "").casefold()
+                        or query in row["name"].casefold() or query == str(r["spell_id"]))]
+        recipes.sort(key=lambda pair: (labels.get(pair[0]["profession"], pair[0]["profession"]), pair[0].get("name_de", pair[0]["name"])))
+        return render_template("professions.html", recipes=recipes, counts=counts,
+                               labels=labels, selected=selected, q=query, fresh=is_fresh(shot), shot=shot)
+
     @app.get("/items/<int:item_id>")
     def item(item_id):
         if item_id not in catalog:
