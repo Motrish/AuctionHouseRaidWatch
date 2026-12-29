@@ -54,11 +54,15 @@ class Settings:
 
 def load():
     region = os.getenv("WOW_REGION", "eu").lower()
-    if region not in {"eu", "us", "kr", "tw"}:
-        raise ValueError("Unsupported WOW_REGION")
+    if region != "eu":
+        raise ValueError("AuctionHouse supports only EU PvE Allianz (WOW_REGION=eu)")
     faction = os.getenv("WOW_FACTION", "alliance").lower()
-    if faction not in {"alliance", "horde", "blackwater"}:
-        raise ValueError("Unsupported WOW_FACTION")
+    if faction != "alliance":
+        raise ValueError("AuctionHouse supports only EU PvE Allianz (WOW_FACTION=alliance)")
+    ruleset = integer("WOW_RULESET_ID", 2, 1, 1000)
+    house = integer("WOW_AUCTION_HOUSE_ID", 111, 1, 10000)
+    if (ruleset, house) != (2, 111):
+        raise ValueError("AuctionHouse requires configured EU PvE Allianz ruleset 2 / AH 111; live index verification still required")
     provider = os.getenv("AI_PROVIDER", "none").lower()
     keys = {"nvidia": "NVIDIA_API_KEY", "google": "GOOGLE_API_KEY", "openai": "OPENAI_API_KEY", "none": ""}
     if provider not in keys:
@@ -77,7 +81,7 @@ def load():
     item_locale=os.getenv("WOW_ITEM_LOCALE","de_DE")
     if item_locale not in {"de_DE","en_GB"}:
         raise ValueError("WOW_ITEM_LOCALE must be de_DE or en_GB")
-    return Settings(database_url, region, integer("WOW_RULESET_ID",2,1,1000), integer("WOW_AUCTION_HOUSE_ID",111,1,10000),
+    return Settings(database_url, region, ruleset, house,
                     faction, origin, integer("AH_POLL_INTERVAL_MINUTES",15,5,1440),
                     integer("AI_ANALYSIS_INTERVAL_MINUTES",30,10,1440), integer("NEWS_POLL_INTERVAL_MINUTES",15,10,1440),
                     provider, os.getenv("AI_MODEL","").strip(), os.getenv(keys[provider],"").strip() if keys[provider] else "",

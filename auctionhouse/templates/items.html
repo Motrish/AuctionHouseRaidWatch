@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import row_table,freshness,item_icon,item_tooltip with context %}
-{% block title %}Marktübersicht · RaidWatch{% endblock %}
+{% block title %}Marktübersicht · AuctionHouse{% endblock %}
 {% block body %}
-<div class="heading"><h1>Marktübersicht</h1><p class="muted">Raidrelevante Gegenstände und Materialien</p></div>{{freshness(shot,fresh)}}
+<div class="heading"><h1>Marktübersicht</h1><p class="muted">Gegenstände und Materialien des überwachten Katalogs</p></div>{{freshness(shot,fresh)}}
 <section class="panel market-filters compact-filters">
 <form method="get" class="filters"><label>Suche<input name="q" value="{{q}}" placeholder="Itemname oder ID"></label>{% if category %}<input type="hidden" name="category" value="{{category}}">{% endif %}<button>Filtern</button><a href="/items">Zurücksetzen</a></form>
 <div class="filter-group"><h2>Kategorien</h2><div class="filter-tiles" aria-label="Kategorien">

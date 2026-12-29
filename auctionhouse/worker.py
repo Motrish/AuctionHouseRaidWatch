@@ -14,7 +14,7 @@ from .http import TransportError
 from .item_visuals import CATEGORY_REPRESENTATIVES
 from psycopg.types.json import Jsonb
 
-log=logging.getLogger("raidwatch.worker")
+log=logging.getLogger("auctionhouse.worker")
 
 def capture(s,blizzard,catalog):
     offers,source_at=blizzard.fetch(catalog)

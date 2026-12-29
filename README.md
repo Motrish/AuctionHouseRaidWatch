@@ -1,6 +1,6 @@
-# AuctionHouseRaidWatch · v0.1.9 Preview
+# AuctionHouse · v0.1.9 Preview
 
-Eigenständiges WoW-Forever-Marktdashboard für Raid-Verbrauchsgüter; spätere native Guildwatch-Integration vorbereitet. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
+Eigenständiges WoW-Forever-Marktdashboard im Umbau zur vollständigen AuctionHouse-2.0-Plattform. Bis zur Abnahme der neuen Markterfassung bleibt die Erfassung auf den bisherigen Itemkatalog begrenzt. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
 
 ## Start
 
@@ -22,7 +22,7 @@ Web-App: Port 8091, standardmäßig ausschließlich Loopback. Falls Nginx Proxy 
 
 ## Markt / Daten
 
-- Abruf standardmäßig 15 Minuten, beide Forever-AH-Routen (regulär + commodities). OAuth Client Credentials, Indexprüfung gegen Fraktion. Andere Märkte sind vorbereitete Konfigurationswerte; bei Wechsel werden historische Daten durch den Markt-Schlüssel getrennt.
+- Abruf standardmäßig 15 Minuten, beide Forever-AH-Routen (regulär + commodities). OAuth Client Credentials, Indexprüfung gegen Fraktion. Der Marktscope ist fest auf EU PvE Allianz begrenzt; abweichende Umgebungswerte werden beim Laden abgelehnt. Die Zuordnung wird vor dem Abruf gegen den Forever-Index geprüft.
 - Preise in ganzzahligen Kupferbeträgen; Buyout/Stack wird auf Kupfer je Stück aufgerundet; Gebote ohne Buyout werden ignoriert. Angebotspreis, kein Verkaufspreis.
 - Mengen-gewichteter Median als Marktpreis; MAD und 50%-Untergrenze kennzeichnen außergewöhnlich günstige Einheiten separat. Ein Kaufziel mit nennenswerter Marktmenge wird nicht anhand des Minimalpreises bewertet.
 - Keine neue Beobachtung bei unverändertem Fingerprint (außer bei neuen Katalog-/Rezeptdaten) oder rückläufigem bekannten Source-Timestamp; Quellenzeit und Abrufzeit getrennt. Keine neuen Empfehlungen bei alten Beobachtungen. Daten bleiben langfristig in PostgreSQL.
@@ -43,7 +43,7 @@ Alle 85 beobachteten Item-IDs sind im versionierten Katalog `auctionhouse/data/f
 
 ### Wowhead Forever (primär)
 
-Standardmäßig zeigt die App beim Überfahren oder Tastaturfokus ausschließlich den originalen Wowhead-Tooltip mit WoW-Icon in einer transparenten, frei positionierten Sandbox. Die Datenumgebung wird explizit auf Forever (16) gesetzt. Bei `WOW_ITEM_LOCALE=de_DE` wird zuerst Deutsch, dann Englisch innerhalb derselben Forever-Datenbank versucht. Der lokale Tooltip erscheint ausschließlich bei deaktiviertem Wowhead, nicht geladenem Skript, unbekannten IDs, blockiertem Netzwerk oder Widget-Fehler (spätestens nach 10 Sekunden Ladezeit). Es gibt keinen zusätzlichen RaidWatch-Rahmen oder Marktpreis im originalen Tooltip. Item-Icons und Filter bleiben eigenständig; kein API- oder KI-Aufruf wird durch Hover ausgelöst.
+Standardmäßig zeigt die App beim Überfahren oder Tastaturfokus ausschließlich den originalen Wowhead-Tooltip mit WoW-Icon in einer transparenten, frei positionierten Sandbox. Die Datenumgebung wird explizit auf Forever (16) gesetzt. Bei `WOW_ITEM_LOCALE=de_DE` wird zuerst Deutsch, dann Englisch innerhalb derselben Forever-Datenbank versucht. Der lokale Tooltip erscheint ausschließlich bei deaktiviertem Wowhead, nicht geladenem Skript, unbekannten IDs, blockiertem Netzwerk oder Widget-Fehler (spätestens nach 10 Sekunden Ladezeit). Es gibt keinen zusätzlichen Anwendungsrahmen oder Marktpreis im originalen Tooltip. Item-Icons und Filter bleiben eigenständig; kein API- oder KI-Aufruf wird durch Hover ausgelöst.
 
 Die Integration nutzt [Wowheads offiziellen Tooltip-Loader](https://www.wowhead.com/forever/tooltips) und dessen inline Tooltip-Renderer. Externe Skripte und Inline-Stile sind nur in einem separaten, opaken `sandbox=allow-scripts`-Iframe mit eigener restriktiver CSP gestattet. Das Hauptdokument bleibt bei `script-src 'self'`; keine Anwendungsdaten, Zugangsdaten oder privilegierten Aktionen werden an das Widget übergeben. Nachrichten aus dem Frame sind auf Darstellungsstatus, Größe und Sprache beschränkt. Der Browser kontaktiert erst beim Tooltip die Wowhead-CDNs/Datenschnittstellen; Drittanbieter erhalten dabei insbesondere IP-Adresse und angefragte Item-ID, aber der HTTP-Referrer wird unterdrückt. `WOWHEAD_TOOLTIPS_ENABLED=false` in `.env` schaltet die externe Tooltip-Einbettung vollständig ab; lokale Tooltips und separate Item-Icons bleiben aktiv. Eine neue `.env` ist für das Upgrade nicht erforderlich.
 
@@ -77,14 +77,18 @@ docker compose exec worker python -m auctionhouse.cli confirm-effective EVENT_ID
 
 KI-Auswertungen sind getrennt von der numerischen Ereignisstudie persistent; bei erschöpftem Budget bleiben Reviews ausstehend. Marktreaktionen werden nicht automatisch als kausal belegt. Bereits vergangene Ereignisse und Prognosen sind sichtbar, werden nicht als Live-Vorhersagen ausgegeben.
 
-## API / Guildwatch
+## Eigenständige API
 
 - `GET /api/v1/items`: aktuellste normalisierte Preise, Herstellungsschätzungen je Rezept, Markt- und Datenstand
 - `GET /api/v1/items/{id}/history?days=7`: Zeitreihe, 1/7/30/90/365 Tage
 - `POST /api/v1/items/{id}/analysis`: gleich-originäre Queue, kein Nutzerprompt
 - `GET /healthz`: DB/Schema-Prüfung
 
-Config, Collector, Analyse, Datenbank und Webadapter getrennt; kein Guildwatch-Produktivzugriff. Spätere Migration über Versionierung, Markt-Schlüssel und gemeinsamen Berechtigungsadapter.
+Config, Collector, Analyse, Datenbank und Webadapter sind getrennt. Die Anwendung nutzt ausschließlich ihre eigene Konfiguration und PostgreSQL-Datenbank.
+
+## Upgrade und Datenabdeckung
+
+[Upgrade-/Restore-Runbook und Architektur](docs/architecture-2.0.md). Alte und weiterhin katalogbegrenzte Snapshots werden als `tracked_catalog` markiert. Erst ein nachgewiesener vollständiger Import darf den neuen Status `full_market` setzen. Compose-Projektname, Dienstname, Datenbankbenutzer und persistentes Volume bleiben aus Upgrade-Kompatibilitätsgründen unverändert.
 
 ## Tests / Releasegrenze
 

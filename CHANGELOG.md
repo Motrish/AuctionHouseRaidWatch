@@ -59,7 +59,7 @@
 
 ## 0.1.0 — initial preview
 
-- Standalone Docker stack, PostgreSQL and Flask dashboard using Guildwatch palette and spacing.
+- Standalone Docker stack, PostgreSQL and Flask dashboard using a dark palette and compact spacing.
 - Forever EU PvE Alliance collector (community-documented house 111/ruleset 2), configurable other market scopes.
 - Curated versioned starter catalog, quantity-aware median/MAD, bid-only exclusion, separate lowest price, market depth, seven-day reference, duplicate suppression.
 - Configurable NVIDIA, Google Gemini and OpenAI provider adapters with structured result validation and shared daily request budget.
@@ -67,4 +67,4 @@
 - Read-only browsing without authentication, network-restricted standalone defaults.
 - Unit and PostgreSQL integration tests.
 
-Preview limitations: no authenticated production Blizzard/AI smoke test yet; the catalog is not exhaustive and some IDs are provisional. Official forum/news parsers require live validation. Effective dates without exact confirmed timestamps remain unresolved until the operator confirms them. No public deployment or Guildwatch activation is performed.
+Preview limitations: no authenticated production Blizzard/AI smoke test yet; the catalog is not exhaustive and some IDs are provisional. Official forum/news parsers require live validation. Effective dates without exact confirmed timestamps remain unresolved until the operator confirms them. No public deployment is performed.
