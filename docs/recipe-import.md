@@ -22,3 +22,13 @@ The current command is validation/reporting only. Subsequent isolated work must 
 ## Additional client-data path identified
 
 [Warcraft Forever public game data](https://warcraftforever.com/developers/data/) documents cursor-bounded recipe/profession search, independent dataset pins and caller storage. Its [public discovery manifest](https://warcraftforever.com/api/data/v1/manifest) currently reports `wowf` build `1.60.1.71427`, recipe dataset `gamedata-b126061cc85b2d52a3cf` (29 December 2026). This is a candidate for a client-derived source adapter, not an independent Blizzard API or Wowhead export. The published corpus is maintained and explicitly does not guarantee every in-game availability or learn source. Preserve actual build and pin, source/coverage envelope, missing IDs, cursor chain and data attribution; request only documented bounded pages with `includeUnknown` according to coverage requirements. Verify storage/redistribution terms and actual field mapping before production use. No remote recipe corpus was downloaded by this slice.
+
+## Staging into PostgreSQL (second slice)
+
+Once an isolated/test database is initialized and the operator has verified source storage permission, run:
+
+```sh
+python -m auctionhouse.cli recipe-stage --confirm-authorized-staging /authorized-exports/wowhead.json /authorized-exports/client.json /authorized-exports/api.json
+```
+
+This explicit flag authorizes **staging only**, not production publishing or external source access. Without it no settings or database access occurs. A single transaction with an advisory lock stores source coverage and immutable run entries, deduplicates identical source bundles by hash and recipe revisions by spell/build/content hash, and writes normalized reagent, output and learn-source rows. Quarantined recipes retain conflict details but have no active revision. Identical recipe content from a new observation points to the same revision; a changed recipe has a new revision. Unavailable or partial sources do not delete, overwrite or publish prior data. `staged_run` reads one run and its evidence; it never reports published or externally authorized. The legacy tables, catalog and historical quotes are unchanged. The production portal remains legacy-only pending the approved source audit and a separate atomic publish/read path.
