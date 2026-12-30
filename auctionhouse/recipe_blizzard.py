@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import random
 import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
@@ -22,6 +23,8 @@ SOURCE = "blizzard_api"
 NAMESPACE = "static-forever-eu"
 LOCALES = ("en_GB", "de_DE")
 MAX_REQUESTS = 10000
+TRANSIENT_ERRORS = frozenset({"Upstream connection failed", *(f"Upstream HTTP {code}" for code in (500, 502, 503, 504))})
+MAX_CAPTURE_RETRIES = 30
 
 
 def name(value, locale):
@@ -130,30 +133,47 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
     report_lock=Lock()
     aborted=None
     requested = []
+    retries = 0
+    retry_not_before = 0.0
     last_phase="index"
     started = datetime.now(timezone.utc).isoformat()
 
     def get(path, ident=None, requested_locale=locale):
-        nonlocal last_phase,aborted
+        nonlocal last_phase,aborted,retries,retry_not_before
         phase=("index" if path.endswith("/profession/index") else "skill-tier" if "/skill-tier/" in path
                else "recipe" if "/recipe/" in path else "profession")
-        with gate:
-            if aborted: raise aborted
-            if len(requested) >= request_budget:
-                raise ValueError("Request budget exhausted; no complete export")
-            if requested: time.sleep(interval)
-            last_phase=phase
-            requested.append(path)
-            count=len(requested)
-        try:
-            doc, _ = client.get(path, namespace="static", locale=requested_locale)
-        except TransportError as exc:
+        attempt=0
+        while True:
+            # Every attempt, including retries, passes the same gate and budget.
             with gate:
-                if not (allow_partial and phase=="recipe" and str(exc)=="Upstream HTTP 404"):
-                    aborted=exc
-            if observer:
-                with report_lock: observer(phase,"error",exc,count)
-            raise
+                if aborted: raise aborted
+                if len(requested) >= request_budget:
+                    aborted=ValueError("Request budget exhausted; no complete export")
+                    raise aborted
+                if requested: time.sleep(max(interval,retry_not_before-time.monotonic()))
+                last_phase=phase
+                requested.append(path)
+                count=len(requested)
+            try:
+                doc, _ = client.get(path, namespace="static", locale=requested_locale)
+                break
+            except TransportError as exc:
+                with gate:
+                    retry=(allow_partial and str(exc) in TRANSIENT_ERRORS and attempt<2
+                           and retries<MAX_CAPTURE_RETRIES and exc.retry_after<=30
+                           and not aborted and len(requested)<request_budget)
+                    if retry:
+                        retries+=1
+                        attempt+=1
+                        if exc.retry_after:
+                            retry_not_before=max(retry_not_before,time.monotonic()+exc.retry_after)
+                    elif not (allow_partial and phase=="recipe" and str(exc)=="Upstream HTTP 404"):
+                        aborted=aborted or exc
+                if observer:
+                    with report_lock: observer(phase,"progress" if retry else "error",exc,count)
+                if not retry: raise
+                # Back off outside the gate, so healthy requests can finish.
+                time.sleep(max(exc.retry_after,2**attempt+random.random()))
         if not isinstance(doc, dict):
             raise ValueError("Expected API JSON object")
         if ident is not None and (type(doc.get("id")) is not int or doc["id"] != ident):
@@ -260,8 +280,15 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         # the name candidates across runs so the same IDs do not starve others.
         if fallback_budget:
             alternate="en_GB" if locale=="de_DE" else "de_DE"
-            critical=[r for r in records if r.get("mechanics_issue")]
-            names_only=[r for r in records if not r.get("mechanics_issue") and not r["name"]]
+            critical=[r for r in records if r.get("mechanics_issue") or
+                      r["reagents"] is None or (r["outputs"] and r["crafted_quantity"] is None)]
+            critical_ids={r["blizzard_recipe_id"] for r in critical}
+            names_only=[r for r in records if r["blizzard_recipe_id"] not in critical_ids and not r["name"]]
+            # Rotate incomplete mechanics too: persistent unsupported IDs must not
+            # consume every run's alternate-locale budget.
+            if critical:
+                offset=int(datetime.now(timezone.utc).timestamp()//21600)*fallback_budget%len(critical)
+                critical=critical[offset:]+critical[:offset]
             if names_only:
                 offset=int(datetime.now(timezone.utc).timestamp()//21600)*fallback_budget%len(names_only)
                 names_only=names_only[offset:]+names_only[:offset]
@@ -283,9 +310,12 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
                 if not original.get("name") and other.get("name"):
                     original["name"]=other["name"]
                     original["name_locale"]=alternate
-                if original.get("mechanics_issue") and other["outputs"] and other["crafted_quantity"] and other["reagents"] is not None:
-                    for k in keys:
-                        if original.get(k) is None or original.get(k)=={}: original[k]=other[k]
+                # A verified secondary response may fill individual missing fields
+                # even if it is not sufficient for an item-producing recipe.
+                for k in keys:
+                    if original.get(k) is None or original.get(k)=={}:
+                        if other.get(k) is not None: original[k]=other[k]
+                if original.get("mechanics_issue") and other["reagents"] is not None and other["outputs"] and other["crafted_quantity"] is not None:
                     original.pop("mechanics_issue",None)
                 # Do not store alternate language item names under the primary locale.
                 missing=[k for k in ("name","crafted_quantity","reagents") if original[k] is None]
