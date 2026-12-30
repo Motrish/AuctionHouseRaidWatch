@@ -220,6 +220,13 @@ MIGRATIONS = (
         UPDATE blizzard_recipe_state SET next_attempt=now()
           WHERE status='ok' AND detail LIKE 'Partial Blizzard inventory:%';
     """),
+    (8, "retry_confirmed_recipe_connection_failure", """
+        -- RC4's first post-upgrade scan failed before inventory enumeration.
+        -- Retry only an explicit connection failure; never alter a running
+        -- import, rate limit, authentication/schema error, or prior catalog.
+        UPDATE blizzard_recipe_state SET next_attempt=least(next_attempt,now())
+          WHERE status='error' AND detail='connection' AND failures=1;
+    """),
 )
 
 
