@@ -52,3 +52,24 @@ class RC4Tests(unittest.TestCase):
         self.assertIsNone(quote(r,{1:(100,15)},{(2,3):125},500,current=False)["profit"])
         self.assertIsNone(quote(r,{1:(100,15)},{},500,current=True)["profit"])
         self.assertEqual(quote({**r,"crafted_quantity":None},{1:(100,15)},{(2,3):125},500,current=True)["status"],"unknown")
+
+
+class ImportRetryTests(unittest.TestCase):
+    @patch("auctionhouse.blizzard.time.sleep")
+    def test_only_static_connection_errors_retry(self,sleep):
+        from auctionhouse.blizzard import Blizzard
+        from auctionhouse.config import load
+        from unittest.mock import Mock
+        client=Blizzard(load())
+        client._get_once=Mock(side_effect=[TransportError("Upstream connection failed"),({"id":1},{})])
+        self.assertEqual(client.get("/data/wow/item/1",namespace="static")[0],{"id":1})
+        self.assertEqual(client._get_once.call_count,2)
+        sleep.assert_called_once_with(1)
+        for error in (TransportError("Upstream HTTP 429",retry_after=60),TransportError("Upstream HTTP 401")):
+            client._get_once=Mock(side_effect=error)
+            with self.assertRaises(TransportError):
+                client.get("/data/wow/item/1",namespace="static")
+            self.assertEqual(client._get_once.call_count,1)
+        client._get_once=Mock(side_effect=TransportError("Upstream connection failed"))
+        with self.assertRaises(TransportError): client.get("/data/wow/example")
+        self.assertEqual(client._get_once.call_count,1)

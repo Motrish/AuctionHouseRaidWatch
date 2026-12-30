@@ -1,6 +1,6 @@
 """Full market reader and bounded official Blizzard item metadata worker."""
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor,as_completed
 from collections import Counter
 from .db import connect, save_snapshot
 from .full_capture import MARKET
@@ -131,14 +131,23 @@ def refresh_market_metadata(s,blizzard,limit=None):
             for offset in range(0,len(pending),s.metadata_workers):
                 if time.monotonic()-start>45:
                     break
-                counts.update(pool.map(one,pending[offset:offset+s.metadata_workers]))
+                futures=[pool.submit(one,row) for row in pending[offset:offset+s.metadata_workers]]
+                failure=None
+                for future in as_completed(futures):
+                    try:
+                        counts[future.result()]+=1
+                    except TransportError as exc:
+                        # Preserve successful work even when a sibling fails.
+                        if failure is None or str(exc)=="Upstream HTTP 429": failure=exc
+                if failure: raise failure
     except TransportError as exc:
         reason,http,retry=fault(exc)
         with connect(s) as c:
             event(c,s.market,"metadata","refresh","error",reason=reason,http_status=http,
                   retry_after_seconds=max(300,retry) if http==429 else retry,count=sum(counts.values()))
         raise
-    with connect(s) as c:
-        for reason,count in counts.items():
-            event(c,s.market,"metadata","refresh","ok" if reason=="media_ok" else "progress",reason=reason,count=count)
+    finally:
+        with connect(s) as c:
+            for reason,count in counts.items():
+                event(c,s.market,"metadata","refresh","ok" if reason=="media_ok" else "progress",reason=reason,count=count)
     return f"Metadaten: {sum(counts.values())} direkte Blizzard-IDs geprüft, {counts['media_ok']} Icon-URLs aufgelöst"

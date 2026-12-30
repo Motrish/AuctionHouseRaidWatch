@@ -136,7 +136,11 @@ def sync_once(s, client, *, fetch=capture):
         except (TransportError,ValueError,TypeError,KeyError,psycopg.Error) as exc:
             kind,http,_=fault(exc)
             detail=kind+(f" (HTTP {http})" if http else "")
-            retry=max(3600,exc.retry_after if isinstance(exc,TransportError) else 0)
+            # A network interruption can happen even before the first index
+            # fetch. Retry sooner, backing off on consecutive failures; never
+            # accelerate rate limits, authentication errors or schema rejects.
+            delay=min(3600,300*2**min(old["failures"] if old else 0,4)) if kind=="connection" else 3600
+            retry=max(delay,exc.retry_after if isinstance(exc,TransportError) else 0)
             with c.transaction():
                 kind,http,_=fault(exc)
                 event(c,s.market,"recipes","inventory","error",reason=kind,http_status=http,retry_after_seconds=retry,elapsed_ms=max(0,int((now()-current).total_seconds()*1000)))

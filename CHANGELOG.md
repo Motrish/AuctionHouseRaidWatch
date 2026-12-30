@@ -1,3 +1,7 @@
+## 2.0.0rc5
+
+- Recover transient direct Blizzard static GET connection failures with bounded retries; shorter recipe retry only for confirmed connection failures. Preserve successful media diagnostics when another concurrent request fails.
+
 ## 2.0.0rc4
 
 - Local-only browser assets and tooltips; durable cached icon bytes, bounded background fetches.

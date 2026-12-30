@@ -37,6 +37,18 @@ class Blizzard:
         self.expires=time.monotonic()+max(30,int(data.get("expires_in",3600))-60)
 
     def get(self,path,namespace="dynamic",locale=None):
+        # Idempotent static GETs only. A transient connection failure is not an
+        # empty item/recipe and must not invalidate an otherwise complete scan.
+        # Authentication and HTTP errors (especially 429) never loop here.
+        for attempt in range(3 if namespace=="static" else 1):
+            try:
+                return self._get_once(path,namespace,locale)
+            except TransportError as exc:
+                if namespace!="static" or str(exc)!="Upstream connection failed" or attempt==2:
+                    raise
+                time.sleep((1,3)[attempt])
+
+    def _get_once(self,path,namespace,locale):
         # Pace request starts across all threads sharing this client. An HTTP
         # 429 stops queued starts immediately; external job state persists backoff.
         with self.rate_lock:
