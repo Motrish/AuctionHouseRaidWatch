@@ -40,9 +40,35 @@ def list_recipes(c,run_id,args):
     return records,total,page,prof
 
 def by_item(c,run_id,item_id):
-    return c.execute("""SELECT recipe_id,definition->>'name' AS name,%s=ANY(output_ids) AS produces
-        FROM blizzard_recipe_records WHERE run_id=%s AND item_ids @> ARRAY[%s]::integer[] ORDER BY produces DESC,recipe_id LIMIT 100""",
-        (item_id,run_id,item_id)).fetchall()
+    # item_ids is the indexed union of reagents and outputs. Inspect the
+    # actual reagent entries: an output-only recipe is not a reagent use.
+    rows=c.execute("""SELECT recipe_id,definition,profession_ids,output_ids
+        FROM blizzard_recipe_records WHERE run_id=%s AND item_ids @> ARRAY[%s]::integer[]
+        ORDER BY lower(coalesce(definition->>'name','')),recipe_id""",
+        (run_id,item_id)).fetchall()
+    related=[]
+    for row in rows:
+        d=row["definition"]
+        quantity=next((r["quantity"] for r in d.get("reagents") or [] if r["item_id"]==item_id),None)
+        produces=item_id in row["output_ids"]
+        if produces or quantity is not None:
+            related.append({"recipe_id":row["recipe_id"],"name":d.get("name"),
+                "produces":produces,"quantity":quantity,
+                "profession_ids":row["profession_ids"],"output_ids":row["output_ids"]})
+    return related
+
+
+def item_relationships(c,run,item_id):
+    if not run:
+        return {"produced":[],"reagents":[],"run":None,"names":{}}
+    related=by_item(c,run["id"],item_id)
+    professions={p["profession_id"]:p.get("name") or f"Beruf #{p['profession_id']}"
+                 for p in run["inventory"]}
+    for r in related:
+        r["professions"]=[professions.get(pid,f"Beruf #{pid}") for pid in r["profession_ids"]]
+    return {"produced":[r for r in related if r["produces"]],
+            "reagents":[r for r in related if r["quantity"] is not None],
+            "run":run,"names":names(c,{i for r in related for i in r["output_ids"]})}
 
 def recipe(c,run_id,recipe_id):
     row=c.execute("SELECT * FROM blizzard_recipe_records WHERE run_id=%s AND recipe_id=%s",(run_id,recipe_id)).fetchone()

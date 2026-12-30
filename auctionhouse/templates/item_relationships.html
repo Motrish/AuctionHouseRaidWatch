@@ -1,0 +1,17 @@
+{# All information is local; Wowhead opens only when the user clicks a link. #}
+<section class="panel" id="acquisition">
+<div class="section-head"><h2>Bezugsquellen</h2><a href="{{wowhead_item(row.item_id)}}" target="_blank" rel="noopener noreferrer">Wowhead Forever ↗</a></div>
+{% if row.units %}<div class="list-row"><span>Auktionshaus</span><small>{{row.units}} Stück im letzten Snapshot{% if not fresh %} (veraltet){% endif %}</small></div>{% endif %}
+{% for source in item_sources(row.item_id) %}<div class="list-row"><div><strong>{{source.kind}}</strong><p>{{source.detail}}</p></div><a href="{{wowhead_item(row.item_id)}}" target="_blank" rel="noopener noreferrer">Wowhead</a></div>{% endfor %}
+{% for r in relations.produced %}<div class="list-row"><div><strong>Herstellung</strong><small>{{r.professions|join(', ')}}</small></div><a href="{{url_for('recipe_detail',recipe_id=r.recipe_id)}}">{{r.name or 'Rezept #'~r.recipe_id}}</a></div>{% endfor %}
+{% if not item_sources(row.item_id) %}<p class="muted">Weitere Fundorte, Händler, Quests oder Drops sind lokal noch nicht belegt. Details auf Wowhead prüfen.</p>{% endif %}
+</section>
+<section class="panel" id="reagent-for">
+<div class="section-head"><h2>Reagenz für ({{relations.reagents|length}})</h2>{% if relations.run %}<small>Blizzard · {{relations.run.captured_at|utc}}</small>{% endif %}</div>
+{% if relations.reagents %}
+<div class="table-wrap"><table><thead><tr><th>Rezept</th><th>Beruf</th><th>Menge je Herstellung</th><th>Ergebnis</th></tr></thead><tbody>
+{% for r in relations.reagents %}<tr><td><a href="{{url_for('recipe_detail',recipe_id=r.recipe_id)}}">{{r.name or 'Rezept #'~r.recipe_id}}</a></td><td>{{r.professions|join(', ') or '—'}}</td><td>{{r.quantity}}</td><td>{% for id in r.output_ids %}{% set i=relations.names.get(id,{}) %}<a href="{{url_for('item',item_id=id)}}">{{i.name_de or i.name_en or 'Item #'~id}}</a>{% if not loop.last %}, {% endif %}{% else %}Kein Item angegeben{% endfor %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="muted">{{'In den derzeit aufgelösten Blizzard-Rezepten ist keine Verwendung nachgewiesen.' if relations.run else 'Noch kein erfolgreicher Blizzard-Rezeptimport.'}}</p>{% endif %}
+<p class="muted">Nur bestätigte Reagenzien des aktuellen Blizzard-Rezeptinventars. Nicht aufgelöste Rezepte können fehlen.</p>
+</section>

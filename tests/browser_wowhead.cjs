@@ -25,6 +25,9 @@ const assert=require('node:assert/strict');
    await page.locator('[data-chart-item="13444"]').hover();
    await tooltip.waitFor({state:'visible'});
    assert.match(await tooltip.innerText(),/Item #13444/);
+   await page.goto(base+'/items/13444');
+   assert.equal(await page.locator('#acquisition a').first().getAttribute('href'),'https://www.wowhead.com/forever/de/item=13444');
+   assert.match(await page.locator('#reagent-for h2').innerText(),/Reagenz für/);
    assert.deepEqual(external,[],'no third-party requests, including on tooltip hover');
    console.log('Same-origin assets, local hover/focus tooltip and no cross-site loading verified');
  } finally {await browser.close();}
