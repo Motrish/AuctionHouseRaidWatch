@@ -8,6 +8,7 @@ from .catalog import load_catalog
 from .db import (connect,initialize,save_snapshot,due,record_task,overview,latest,analysis_exists,store_analysis,now,timing_profile)
 from .blizzard import Blizzard
 from .market_runtime import capture_runtime, refresh_market_metadata
+from .recipe_visuals import refresh_recipe_visuals
 from .ai import market_report
 from .news import forum_posts,hotfix_post,reconcile_news
 from .events import process_news,process_checks
@@ -206,6 +207,8 @@ def run():
                         supervised(s,"capture",s.poll_minutes,lambda:capture_runtime(s,blizzard,catalog),force=first_full_attempt)
                         first_full_attempt=False
                         supervised(s,"market_metadata",1,lambda:refresh_market_metadata(s,blizzard))
+                        if s.recipes_enabled:
+                            supervised(s,"recipe_visuals",2,lambda:refresh_recipe_visuals(s,blizzard))
                     else:
                         supervised(s,"capture",s.poll_minutes,lambda:capture(s,blizzard,catalog))
                     supervised(s,"market_ai",s.ai_minutes,lambda:report(s,catalog))

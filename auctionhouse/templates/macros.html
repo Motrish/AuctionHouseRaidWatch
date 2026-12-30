@@ -5,7 +5,7 @@
 {% set id=r.item_id|default(r.id) -%}
 {% set name=r.name|default(none) or r.name_de|default(none) or r.name_en|default(none) or 'Item #'~id -%}
 {% set meta=r.tooltip|default(none) or {} -%}
-data-item-tooltip='{{dict(name=name,category=r.category_label|default(none) or r.category|default(''),id=id,quality=meta.get('quality') or r.quality|default(none),lines=meta.get('lines',[]),icon=icon_path(id),price=r.market|money if r.market is defined else none)|tojson}}'
+data-item-tooltip='{{dict(name=name,category=r.category_label|default(none) or r.category|default(''),id=id,quality=meta.get('quality') or r.quality|default(none),lines=example_item_lines(id,meta.get('lines',[])),icon=icon_path(id),price=r.market|money if r.market is defined else none)|tojson}}'
 {%- endmacro %}
 {% macro item_link(r,label=none,href=none) -%}
 {% set id=r.item_id|default(r.id) -%}
@@ -13,6 +13,15 @@ data-item-tooltip='{{dict(name=name,category=r.category_label|default(none) or r
 {%- endmacro %}
 {% macro item_ref(id,lookup,label=none,href=none) -%}
 {{item_link(lookup.get(id,{'item_id':id}),label,href)}}
+{%- endmacro %}
+{% macro recipe_icon(card) -%}
+<span class="wow-icon" aria-hidden="true"><img src="{{card.icon}}" alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-fallback-src="/static/recipe-generic.png"></span>
+{%- endmacro %}
+{% macro recipe_tooltip(card) -%}
+data-item-tooltip='{{card|tojson}}'
+{%- endmacro %}
+{% macro recipe_link(card,href=none) -%}
+<a class="item-link recipe-link" href="{{href or url_for('recipe_detail',recipe_id=card.id)}}" {{recipe_tooltip(card)}}>{{recipe_icon(card)}}<span>{{card.name}}</span></a>
 {%- endmacro %}
 {% macro craft_quote(r,fresh) -%}
 <span class="craft-quote">{{craft_text(r,fresh)}}</span>{% set verdict=craft_verdict(r,fresh) %}{% if verdict %}<small class="{{'positive' if r.craft_saving>0 else 'muted'}}">{{verdict}}</small>{% endif %}

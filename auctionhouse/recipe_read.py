@@ -3,6 +3,7 @@ from .recipe_sync import state
 from .craft_runtime import product
 from .market_read import PAGE_SIZE
 from .local_assets import icon_path
+from .recipe_visuals import card, referenced_ids
 
 def current(c):
     row=state(c)
@@ -53,7 +54,7 @@ def by_item(c,run_id,item_id):
         produces=item_id in row["output_ids"]
         if produces or quantity is not None:
             related.append({"recipe_id":row["recipe_id"],"name":d.get("name"),
-                "produces":produces,"quantity":quantity,
+                "definition":d,"produces":produces,"quantity":quantity,
                 "profession_ids":row["profession_ids"],"output_ids":row["output_ids"]})
     return related
 
@@ -66,9 +67,10 @@ def item_relationships(c,run,item_id,shot=None):
                  for p in run["inventory"]}
     for r in related:
         r["professions"]=[professions.get(pid,f"Beruf #{pid}") for pid in r["profession_ids"]]
+    cards,lookup=recipe_cards(c,related,shot,run["id"])
     return {"produced":[r for r in related if r["produces"]],
             "reagents":[r for r in related if r["quantity"] is not None],
-            "run":run,"names":names(c,{i for r in related for i in r["output_ids"]},shot)}
+            "run":run,"names":lookup,"cards":cards}
 
 def recipe(c,run_id,recipe_id):
     row=c.execute("SELECT * FROM blizzard_recipe_records WHERE run_id=%s AND recipe_id=%s",(run_id,recipe_id)).fetchone()
@@ -97,3 +99,30 @@ def calculation_item_ids(result):
         ids.add(node["item_id"])
         pending.extend(node.get("children") or [])
     return ids
+
+def recipe_cards(c,rows,shot=None,run_id=None):
+    """Batch all recipe display references and cached visual info, no HTTP I/O."""
+    if not rows:
+        return {},{}
+    ids={i for r in rows for i in referenced_ids(r["definition"])}
+    ids.update(i for r in rows for i in r.get("output_ids",[]))
+    # Match only a unique learning item and unique current recipe for that product.
+    # The explicit API preview relationship is independent of AH prices.
+    inferred={}
+    outputs={product(r["definition"]) for r in rows}-{None}
+    if run_id and outputs:
+        candidates=c.execute("""SELECT i.item_id,(i.tooltip->>'teaches_item_id')::integer AS output_id
+          FROM market_items i WHERE i.tooltip->>'teaches_item_id'=ANY(%s)""",(list(map(str,outputs)),)).fetchall()
+        counts=c.execute("""SELECT u AS output_id,count(*) AS n FROM blizzard_recipe_records r,unnest(r.output_ids) u
+          WHERE r.run_id=%s AND u=ANY(%s) GROUP BY u""",(run_id,list(outputs))).fetchall()
+        unique={r["output_id"] for r in counts if r["n"]==1}
+        for out in unique:
+            matches=[r["item_id"] for r in candidates if r["output_id"]==out]
+            if len(matches)==1:
+                inferred[out]=matches[0]
+                ids.add(matches[0])
+    lookup=names(c,ids,shot)
+    rids=[r["recipe_id"] for r in rows]
+    cached={r["recipe_id"]:r for r in c.execute("""SELECT recipe_id,spell_id,lines,(body IS NOT NULL) AS cached
+        FROM blizzard_recipe_visuals WHERE recipe_id=ANY(%s)""",(rids,)).fetchall()}
+    return {r["recipe_id"]:card(r["recipe_id"],r["definition"],lookup,cached.get(r["recipe_id"]),inferred.get(product(r["definition"]))) for r in rows},lookup

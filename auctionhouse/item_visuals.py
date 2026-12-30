@@ -11,8 +11,11 @@ WOWHEAD_ICON_HOST="wow.zamimg.com"
 # The additional 4496 entry is the real bag icon for the two reset controls.
 FOREVER_ICONS=json.loads((Path(__file__).parent/"data"/"forever_icons.json").read_text(encoding="utf-8"))["items"]
 
+USER_ITEM_ICONS={"16054":{"icon":"inv_scroll_06","name":"Bauplan: Arkanitdrachling"}}
+ITEM_ICON_IDS=set(FOREVER_ICONS)|set(USER_ITEM_ICONS)
+
 def forever_icon_url(item_id):
-    metadata=FOREVER_ICONS.get(str(item_id),{})
+    metadata=FOREVER_ICONS.get(str(item_id)) or USER_ITEM_ICONS.get(str(item_id),{})
     filename=metadata.get("icon")
     if not isinstance(filename,str) or not re.fullmatch(r"[a-z0-9_-]{1,128}",filename):
         return None
@@ -35,25 +38,81 @@ def localized_text(value,locale):
         value=value.get(locale)
     return value.strip()[:1200] if isinstance(value,str) and value.strip() else None
 
+def _object(value):
+    return value if isinstance(value,dict) else {}
+
+
+def _array(value):
+    return value if isinstance(value,list) else []
+
+
 def tooltip_metadata(doc,locale):
-    preview=doc.get("preview_item")
-    preview=preview if isinstance(preview,dict) else {}
+    """Render bounded, localized API tooltip fields; never synthesize stats."""
+    preview=_object(doc.get("preview_item"))
     def named(value):
         return localized_text(value.get("name"),locale) if isinstance(value,dict) else localized_text(value,locale)
     lines=[]
     def add(value):
         text=localized_text(value,locale)
-        if text and text not in lines:
+        if text and text not in lines and len(lines)<48:
             lines.append(text)
+    def display(value):
+        obj=_object(value)
+        return localized_text(obj.get("display_string"),locale) or localized_text(_object(obj.get("display")).get("display_string"),locale)
+    def number(value):
+        return value if type(value) is int and 0<=value<=10**12 else None
+    def numeric_line(field,value):
+        n=number(value)
+        if n is not None: add(f"{field} {n}")
+    level=display(preview.get("level"))
+    if level: add(level)
+    else: numeric_line("Gegenstandsstufe",doc.get("level"))
+    add(named(preview.get("binding")))
+    add(preview.get("unique_equipped"));add(preview.get("limit_category"))
+    add(named(preview.get("inventory_type") or doc.get("inventory_type")))
+    if not preview.get("is_subclass_hidden"):
+        add(named(preview.get("item_subclass") or doc.get("item_subclass")))
+    for field in ("armor","shield_block","container_slots","charges"):
+        add(display(preview.get(field)))
+    weapon=_object(preview.get("weapon"))
+    for field in ("damage","attack_speed","dps"):
+        add(display(weapon.get(field)))
+    for stat in _array(preview.get("stats"))[:32]:
+        add(display(stat))
+    for field in ("socket_bonus","crafting_reagent","conjured","legacy"):
+        add(preview.get(field))
+    for socket in _array(preview.get("sockets"))[:8]:
+        add(named(_object(socket).get("socket_type")))
+    for field in ("effect","relic_type"):
+        add(_object(preview.get("gem_properties")).get(field))
+    add(display(preview.get("durability")))
+    requirements=_object(preview.get("requirements"))
+    for field in ("level","skill","playable_classes","playable_races","reputation","ability","faction","holiday"):
+        obj=_object(requirements.get(field)); line=display(obj)
+        if not line and field=="skill":
+            prof=named(obj.get("profession")); rank=number(obj.get("level"))
+            if prof and rank is not None: line=f"Benötigt {prof} ({rank})"
+        if not line and field=="level" and number(doc.get("required_level")) not in (0,None):
+            line=f"Benötigt Stufe {doc['required_level']}"
+        add(line)
+    add(display(preview.get("item_starts_quest")))
     add(preview.get("description"));add(doc.get("description"))
-    spells=preview.get("spells",[])
-    for spell in spells[:8] if isinstance(spells,list) else []:
+    for spell in _array(preview.get("spells"))[:16]:
         if isinstance(spell,dict): add(spell.get("description"))
-    requirements=preview.get("requirements")
-    if isinstance(requirements,dict):
-        level=requirements.get("level")
-        if isinstance(level,dict): add(level.get("display_string"))
-    return {"quality": named(preview.get("quality") or doc.get("quality")),"lines":lines[:10]}
+    for effect in _array(_object(preview.get("set")).get("effects"))[:12]:
+        add(display(effect))
+    price=number(_object(preview.get("sell_price")).get("value"))
+    if price is None: price=number(doc.get("sell_price"))
+    if price is not None and price>0:
+        add(f"Verkaufspreis: {price//10000}g {price//100%100:02d}s {price%100:02d}c")
+    # Keep the original payload contract; version requests a one-time bounded backfill.
+    result={"quality": named(preview.get("quality") or doc.get("quality")),"lines":lines,"version":2}
+    recipe=_object(preview.get("recipe"))
+    # Explicit crafted-item preview only; not a guessed recipe/spell ID.
+    learned=_object(_object(recipe.get("item")).get("item")).get("id")
+    if type(learned) is int and 0<learned<=2147483647:
+        result["teaches_item_id"]=learned
+    return result
 
 def representative_rows(rows):
     result={}

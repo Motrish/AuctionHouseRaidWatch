@@ -79,8 +79,8 @@ def refresh_market_metadata(s,blizzard,limit=None):
         pending=c.execute("""SELECT i.item_id FROM market_items i
           LEFT JOIN full_market_state f ON f.market=%s
           LEFT JOIN full_market_item_history h ON h.observation_id=f.observation_id AND h.item_id=i.item_id
-          WHERE i.last_attempt IS NULL OR i.last_attempt<now()-CASE WHEN i.status='ok' AND i.icon_url IS NOT NULL THEN interval '7 days' WHEN i.status='ok' THEN interval '6 hours' ELSE interval '1 day' END
-          ORDER BY (i.last_attempt IS NOT NULL),coalesce(h.units,0) DESC,i.item_id LIMIT %s""",(MARKET,limit)).fetchall()
+          WHERE i.last_attempt IS NULL OR (i.status='ok' AND coalesce(i.tooltip->>'version','')<>'2') OR i.last_attempt<now()-CASE WHEN i.status='ok' AND i.icon_url IS NOT NULL THEN interval '7 days' WHEN i.status='ok' THEN interval '6 hours' ELSE interval '1 day' END
+          ORDER BY (i.last_attempt IS NOT NULL AND i.status<>'ok'),(i.last_attempt IS NOT NULL AND coalesce(i.tooltip->>'version','')='2'),coalesce(h.units,0) DESC,i.item_id LIMIT %s""",(MARKET,limit)).fetchall()
     start=time.monotonic()
     def get(path,locale):
         return blizzard.get(path,namespace="static",locale=locale)

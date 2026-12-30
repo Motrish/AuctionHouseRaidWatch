@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from .db import connect
 from .http import request, TransportError
-from .item_visuals import safe_icon_url, forever_icon_url, FOREVER_ICONS
+from .item_visuals import safe_icon_url, forever_icon_url, ITEM_ICON_IDS
 
 # Local neutral placeholder, not a purported game icon.
 PLACEHOLDER = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAADgAAAA4CAIAAAAn5KxJAAAAd0lEQVR4nO3WsQ2AMAwAwQxCRcsE9GzAJvSMwM7MQJQodjjpa/sqy2U/zhSV4YJv0GXdwgYKOjv0up+KQEFBs0CbrKybAwoKOgTaKlBQ0JmgIZ4SUFDQodAmY0FBQcNCOwUKChoWmuY8gYKC/u08gYJ2hMYvDfQFqQ03MqtpCF8AAAAASUVORK5CYII=")
@@ -34,14 +34,14 @@ def refresh_assets(s, limit=120):
     if not s.blizzard_id or not s.blizzard_secret:
         return "Icon-Cache: Warte auf Blizzard-Konfiguration"
     with connect(s) as c:
-        for i in FOREVER_ICONS:
+        for i in ITEM_ICON_IDS:
             c.execute("INSERT INTO market_items(item_id) VALUES(%s) ON CONFLICT DO NOTHING",(int(i),))
         pending=c.execute("""SELECT i.item_id,i.icon_url FROM market_items i
           LEFT JOIN local_item_assets a USING(item_id)
           WHERE (i.icon_url IS NOT NULL OR i.item_id=ANY(%s))
             AND (a.item_id IS NULL OR a.last_attempt<now()-CASE WHEN a.body IS NULL THEN interval '1 day' ELSE interval '30 days' END
                  OR (i.icon_url IS NOT NULL AND i.icon_url<>a.source_url AND a.last_attempt<now()-interval '1 hour'))
-          ORDER BY (a.body IS NOT NULL),a.last_attempt NULLS FIRST,i.item_id LIMIT %s""",(list(map(int,FOREVER_ICONS)),limit)).fetchall()
+          ORDER BY (a.body IS NOT NULL),a.last_attempt NULLS FIRST,i.item_id LIMIT %s""",(list(map(int,ITEM_ICON_IDS)),limit)).fetchall()
     def one(row):
         ident=row["item_id"]
         source=safe_icon_url(row["icon_url"]) or forever_icon_url(ident)

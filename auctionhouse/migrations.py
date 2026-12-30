@@ -227,6 +227,20 @@ MIGRATIONS = (
         UPDATE blizzard_recipe_state SET next_attempt=least(next_attempt,now())
           WHERE status='error' AND detail='connection' AND failures=1;
     """),
+    (9, "blizzard_recipe_visual_cache", """
+        CREATE TABLE blizzard_recipe_visuals (
+            recipe_id integer PRIMARY KEY CHECK(recipe_id>0),
+            spell_id integer CHECK(spell_id>0),
+            lines jsonb NOT NULL DEFAULT '[]',
+            source_url text,
+            body bytea CHECK(octet_length(body)<=262144),
+            mime text CHECK(mime IN ('image/jpeg','image/png','image/webp')),
+            digest text CHECK(length(digest)=64),
+            last_attempt timestamptz NOT NULL DEFAULT now(),
+            CHECK((body IS NULL AND mime IS NULL AND digest IS NULL) OR
+                  (body IS NOT NULL AND mime IS NOT NULL AND digest IS NOT NULL))
+        );
+    """),
 )
 
 

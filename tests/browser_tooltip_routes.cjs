@@ -22,14 +22,29 @@ const assert=require('node:assert/strict');
       await page.keyboard.press('Escape');
       await tooltip.waitFor({state:'hidden'});
     }
+    async function recipeCheck(selector,id,phrase,expectedIcon){
+      const target=page.locator(selector).first();await target.hover();
+      await tooltip.waitFor({state:'visible'});
+      const text=await tooltip.innerText();
+      assert.ok(text.includes('Rezept #'+id),text);
+      assert.ok(text.includes(phrase),text);
+      assert.equal(await tooltip.locator('img').getAttribute('src'),expectedIcon);
+      await page.keyboard.press('Escape');
+    }
     await page.goto(base+'/crafting?status=all');
-    await check('a.item-link[href*="/recipes/98765"]',13444);
+    await check('a.item-link[href="/items/13444"]',13444);
+    await recipeCheck('a.recipe-link[href*="/recipes/98765"]',98765,'Reagenzien:','/assets/items/13444');
+    await recipeCheck('a.recipe-link[href*="/recipes/98766"]',98766,'+9 Willenskraft','/assets/recipes/98766');
     await page.goto(base+'/professions');
     await check('a.item-link[href="/items/13444"]',13444,true);
+    await recipeCheck('a.recipe-link[href="/recipes/98765"]',98765,'Reagenzien:','/assets/items/13444');
+    await recipeCheck('a.recipe-link[href="/recipes/98766"]',98766,'+9 Willenskraft','/assets/recipes/98766');
     await page.goto(base+'/recipes/98765');
     await check('a.item-link[href="/items/13463"]',13463);
+    await recipeCheck('h1[data-item-tooltip]',98765,'Reagenzien:','/assets/items/13444');
     await page.goto(base+'/items/13463#reagent-for');
     await check('#reagent-for a.item-link[href="/items/13444"]',13444);
+    await recipeCheck('#reagent-for a.recipe-link[href="/recipes/98766"]',98766,'+9 Willenskraft','/assets/recipes/98766');
     await page.evaluate(()=>localStorage.setItem('auctionhouse.watchlist.v2',JSON.stringify([{id:13444,name:'Erheblicher Manatrank',variant:'',limit:null}])));
     await page.goto(base+'/watchlist');
     await check('#watch-rows a.item-link',13444);

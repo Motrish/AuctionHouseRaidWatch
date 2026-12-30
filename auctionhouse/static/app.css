@@ -55,3 +55,8 @@
 }
 .recipe-variant{margin:12px 0;padding-top:12px;border-top:1px solid var(--line)}
 .recipe-variant h3{margin:0}
+
+/* Game-like color hierarchy; no remote styles or fonts. */
+.tooltip-heading .quality-common{color:#f5f5f5}.tooltip-heading .quality-poor{color:#aaa}.tooltip-heading .quality-uncommon{color:#1eff00}.tooltip-heading .quality-rare{color:#409eff}.tooltip-heading .quality-epic{color:#c47aff}.tooltip-heading .quality-legendary{color:#ff9933}.tooltip-effect{color:#67d96d}.item-tooltip{max-width:min(420px,calc(100vw - 20px));font-size:13px;overflow:auto;scrollbar-width:thin}.item-tooltip p{margin:4px 0}.tooltip-heading{margin-bottom:5px}
+
+.item-tooltip{pointer-events:auto}

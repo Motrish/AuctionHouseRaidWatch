@@ -1,0 +1,205 @@
+"""Presentation-only recipe media and spell details; no recipe economics import."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import time
+from urllib.parse import urlsplit
+from psycopg.types.json import Jsonb
+from .acquisition import recipe_source, valid_id, DATA
+from .db import connect
+from .http import TransportError, request
+from .item_visuals import localized_text, safe_icon_url
+from .local_assets import icon_path, image_type, MAX_BYTES
+from .diagnostics import fault, event
+
+# Exact user-supplied examples are presentation references, not API mechanics.
+ENCHANT_NAMES={"Armschiene - Überragende Willenskraft","Enchant Bracer - Superior Spirit"}
+ENCHANT_ICON="https://wow.zamimg.com/images/wow/icons/large/inv_enchant_formulagood_01.jpg"
+ITEM_EXAMPLES={
+    16054:["Gegenstandsstufe 60","Benötigt Ingenieurskunst (300)","Lehrt die Herstellung eines Arkanitdrachlings.","Verkaufspreis: 0g 60s 00c"],
+    16022:["Gegenstandsstufe 60","Wird beim Anlegen gebunden","Einzigartig anlegbar","Schmuck","Benötigt Stufe 50","Benötigt Ingenieurskunst (300)","Aktiviert einen Arkanitdrachling für 1 Minute; 1 Stunde Abklingzeit.","Verkaufspreis: 4g 00s 00c"],
+}
+
+
+def example_item_lines(ident, lines):
+    if ident not in ITEM_EXAMPLES or len(lines)>=3:
+        return lines
+    return list(dict.fromkeys([*lines,"Anzeige-Referenz: Betreiberbeispiel (Wowhead Forever)",*ITEM_EXAMPLES[ident]]))
+
+
+def enchant_example(d):
+    spell=d.get("spell_id")
+    return (spell==20009 or (spell is None and d.get("name") in ENCHANT_NAMES
+            and any(m.get("profession_id")==333 for m in d.get("memberships",[])))) and not d.get("outputs")
+
+
+def recipe_media_id(doc):
+    media=doc.get("media")
+    if not isinstance(media,dict) or not valid_id(media.get("id")):
+        return None
+    # Never follow an arbitrary upstream href. Only an explicit official same-scope recipe media reference.
+    href=media.get("key",{}).get("href") if isinstance(media.get("key"),dict) else None
+    if isinstance(href,str):
+        try:
+            u=urlsplit(href)
+            if u.scheme=="https" and u.netloc=="eu.api.blizzard.com" and u.path==f"/data/wow/media/recipe/{media['id']}":
+                return media["id"]
+        except ValueError:
+            pass
+    return None
+
+
+def spell_lines(doc,locale):
+    def obj(value): return value if isinstance(value,dict) else {}
+    tooltip=obj(doc.get("spell_tooltip"))
+    lines=[]
+    for value in (tooltip.get("cast_time"),tooltip.get("cooldown"),tooltip.get("range"),
+                  tooltip.get("description"),doc.get("description")):
+        line=localized_text(value,locale)
+        if line and line not in lines: lines.append(line)
+    return lines
+
+
+def recipe_lines(doc,locale):
+    lines=[]
+    for field in ("description","cast_time","cooldown"):
+        line=localized_text(doc.get(field),locale)
+        if line and line not in lines: lines.append(line)
+    return lines
+
+
+def resolve_visual(client,definition,rid,locale):
+    """Read verified direct recipe and optional actual spell/media. HTTP 404 is a known gap."""
+    def get(path,ident):
+        try: doc,_=client.get(path,namespace="static",locale=locale)
+        except TransportError as exc:
+            if str(exc)=="Upstream HTTP 404": return {}
+            raise
+        if not isinstance(doc,dict) or type(doc.get("id")) is not int or doc["id"]!=ident:
+            raise TransportError("Unexpected recipe visual identity")
+        return doc
+    doc=get(f"/data/wow/recipe/{rid}",rid)
+    media_id=recipe_media_id(doc)
+    spell=definition.get("spell_id")
+    ref=doc.get("spell")
+    if isinstance(ref,dict) and valid_id(ref.get("id")):
+        if spell is None: spell=ref["id"]
+        elif spell!=ref["id"]: raise TransportError("Conflicting recipe spell identity")
+    if not valid_id(spell): spell=20009 if enchant_example(definition) else None
+    lines=recipe_lines(doc,locale)
+    source=None
+    def icon(media):
+        assets=media.get("assets")
+        return next((url for a in assets if isinstance(a,dict) and a.get("key")=="icon" and (url:=safe_icon_url(a.get("value")))),None) if isinstance(assets,list) else None
+    if media_id:
+        source=icon(get(f"/data/wow/media/recipe/{media_id}",media_id))
+    if spell:
+        for line in spell_lines(get(f"/data/wow/spell/{spell}",spell),locale):
+            if line not in lines: lines.append(line)
+        if not source: source=icon(get(f"/data/wow/media/spell/{spell}",spell))
+    if not source and enchant_example(definition): source=ENCHANT_ICON
+    body=mime=digest=None
+    if source:
+        try:
+            body,headers=request(source,limit=MAX_BYTES,timeout=12)
+            mime=image_type(body,headers);digest=sha256(body).hexdigest()
+        except TransportError as exc:
+            if str(exc)=="Upstream HTTP 429": raise
+            body=mime=digest=None
+    return lines,source,body,mime,digest,spell
+
+
+def refresh_recipe_visuals(s,client,limit=24):
+    """Bounded worker-only queue, sharing the existing client's pacing and Retry-After."""
+    with connect(s) as c:
+        paused=c.execute("""SELECT EXISTS(SELECT 1 FROM runtime_diagnostics WHERE market=%s
+            AND reason='rate_limited' AND recorded_at+retry_after_seconds*interval '1 second'>now()) AS paused""",(s.market,)).fetchone()["paused"]
+        if paused: return "Rezeptsymbole: Retry-After aktiv"
+        # Seed explicitly proven learning-item metadata, never a new recipe.
+        for item in {v["learning_item_id"] for v in DATA["recipes"].values()}:
+            c.execute("INSERT INTO market_items(item_id) VALUES(%s) ON CONFLICT DO NOTHING",(item,))
+        pending=c.execute("""SELECT r.recipe_id,r.definition FROM blizzard_recipe_state s
+          JOIN blizzard_recipe_records r ON r.run_id=s.run_id LEFT JOIN blizzard_recipe_visuals v USING(recipe_id)
+          WHERE s.singleton AND (v.recipe_id IS NULL OR v.last_attempt<now()-CASE WHEN v.body IS NULL THEN interval '1 day' ELSE interval '7 days' END)
+          ORDER BY (v.recipe_id IS NOT NULL), (NOT (r.definition->>'spell_id'='20009' OR r.definition->>'name' IN ('Armschiene - Überragende Willenskraft','Enchant Bracer - Superior Spirit'))) NULLS LAST, (r.output_ids<>ARRAY[]::integer[]),v.last_attempt NULLS FIRST,r.recipe_id LIMIT %s""",(limit,)).fetchall()
+    def one(row):
+        rid=row["recipe_id"];d=row["definition"]
+        lines,source,body,mime,digest,spell=resolve_visual(client,d,rid,s.item_locale)
+        with connect(s) as c:
+            c.execute("""INSERT INTO blizzard_recipe_visuals(recipe_id,spell_id,lines,source_url,body,mime,digest,last_attempt)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,now()) ON CONFLICT(recipe_id) DO UPDATE SET
+               spell_id=coalesce(excluded.spell_id,blizzard_recipe_visuals.spell_id),
+               lines=CASE WHEN excluded.lines='[]'::jsonb THEN blizzard_recipe_visuals.lines ELSE excluded.lines END,
+               source_url=CASE WHEN excluded.body IS NULL THEN blizzard_recipe_visuals.source_url ELSE excluded.source_url END,
+               body=coalesce(excluded.body,blizzard_recipe_visuals.body),mime=coalesce(excluded.mime,blizzard_recipe_visuals.mime),
+               digest=coalesce(excluded.digest,blizzard_recipe_visuals.digest),last_attempt=now()""",
+               (rid,spell,Jsonb(lines),source,body,mime,digest))
+        return bool(body)
+    done=checked=0
+    start=time.monotonic()
+    try:
+        # Keep each batch short and stop on upstream failure.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for offset in range(0,len(pending),4):
+                if time.monotonic()-start>35: break
+                batch=pending[offset:offset+4]
+                done+=sum(pool.map(one,batch));checked+=len(batch)
+    except TransportError as exc:
+        reason,http,retry=fault(exc)
+        with connect(s) as c:
+            event(c,s.market,"metadata","recipe_visuals","error",reason=reason,http_status=http,
+                  retry_after_seconds=max(300,retry) if http==429 else retry,count=done)
+        raise
+    return f"Rezeptsymbole: {checked} geprüft, {done} lokal gespeichert"
+
+
+def referenced_ids(definition):
+    out=set((definition.get("outputs") or {}).values())
+    out.update(m["item_id"] for m in definition.get("reagents") or [])
+    learning=recipe_source(definition)["learning_item"]
+    if learning: out.add(learning)
+    return out
+
+
+def card(rid,d,names,visual=None,learning_override=None):
+    """Recipe click target is independent from item/spell ID space."""
+    info=recipe_source(d); learning=info["learning_item"] or learning_override
+    output=(d.get("outputs") or {}).get("alliance_crafted_item") or (d.get("outputs") or {}).get("crafted_item")
+    item=learning or output
+    known=names.get(item,{})
+    label=d.get("name") or names.get(output,{}).get("name") or f"Rezept #{rid}"
+    def label_for(ident):
+        return names.get(ident,{}).get("name_de") or names.get(ident,{}).get("name_en") or (d.get("item_names") or {}).get(str(ident)) or ("Bauplan: Arkanitdrachling" if ident==16054 else f"Item #{ident}")
+    lines=[]
+    if visual and visual.get("lines"): lines.extend(visual["lines"])
+    if learning:
+        # Learning item card has its own identity and full tooltip.
+        lines.append("Rezeptgegenstand: "+label_for(learning))
+        lines.extend(example_item_lines(learning,(known.get("tooltip") or {}).get("lines",[])))
+    if enchant_example(d) and not (visual and visual.get("lines")):
+        lines.extend(["Wirken: 5 Sek.","Benötigt Armschienen; Runenverzierte Echtsilberrute",
+                      "Armschienen dauerhaft mit +9 Willenskraft verzaubern.","Anzeige-Referenz: Betreiberbeispiel (Wowhead Forever)"])
+    if output:
+        lines.append("Ergebnis: "+label_for(output))
+        lines.extend(example_item_lines(output,(names.get(output,{}).get("tooltip") or {}).get("lines",[])))
+        quantity=d.get("crafted_quantity")
+        if quantity: lines.append(f"Ausbeute: {quantity['minimum']}–{quantity['maximum']}")
+    else: lines.append("Kein Itemoutput bestätigt")
+    reagents=d.get("reagents")
+    if reagents is None: lines.append("Reagenzien unbekannt")
+    elif reagents: lines.append("Reagenzien: "+", ".join(f"{m['quantity']} × {label_for(m['item_id'])}" for m in reagents[:40]))
+    else: lines.append("Keine Reagenzien gemeldet")
+    spell=d.get("spell_id") or (visual or {}).get("spell_id") or (20009 if enchant_example(d) else None)
+    if spell: lines.append(f"Zauber #{spell}")
+    if not (visual and visual.get("lines")) and not learning and not enchant_example(d):
+        lines.append("Keine bestätigte Zauberbeschreibung verfügbar.")
+    # Prefer the learning-item graphic, then exact recipe/spell graphic; output is explicitly marked as such.
+    if learning:
+        icon=icon_path(learning); lines.append("Symbol: Rezeptgegenstand")
+    elif visual and visual.get("cached"):
+        icon=f"/assets/recipes/{rid}"
+    elif output:
+        icon=icon_path(output);lines.append("Symbol: Ergebnisitem")
+    else:
+        icon="/static/recipe-enchant.png" if any(m.get("profession_id")==333 for m in d.get("memberships",[])) else "/static/recipe-generic.png"
+        lines.append("Symbol: Platzhalter (Original nicht verfügbar)")
+    return {"kind":"recipe","id":rid,"name":label,"category":"Rezept","quality":None,"icon":icon,"lines":lines[:64],"learning_item":learning}

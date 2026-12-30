@@ -96,7 +96,7 @@ def opportunities(c,run,shot,args,fee_bps):
     for r in records:
         d=r["definition"]; item=product(d); info=names.get(item,{})
         result=quote(d,prices,costs,fee_bps,current=fresh(shot))
-        result.update(recipe_id=r["recipe_id"],name=label(r),recipe_name=d.get("name"),
+        result.update(recipe_id=r["recipe_id"],definition=d,name=label(r),recipe_name=d.get("name"),
                       product_name=info.get("name_de") or info.get("name_en") or (f"Item #{item}" if item else None),
                       memberships=d["memberships"])
         if status=="all" or result["status"]==status or (status=="incomplete" and result["status"] not in {"profitable","unprofitable"}):
