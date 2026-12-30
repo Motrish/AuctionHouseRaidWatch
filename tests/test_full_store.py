@@ -97,10 +97,24 @@ class FullStoreIntegration(unittest.TestCase):
         with connect(self.s) as c:
             c.execute("INSERT INTO blizzard_recipe_state(singleton,status,detail) VALUES(true,'running','fixture')")
             run=publish(c,report,plan_discovery(now()))
+            from psycopg.types.json import Jsonb
+            c.execute("UPDATE market_items SET name_de='Fixture Item',category='Material',quality='Rare',tooltip=%s WHERE item_id=20725",
+                      (Jsonb({"lines":["Fixture output description"]}),))
+            c.execute("UPDATE market_items SET tooltip=%s WHERE item_id=999999",(Jsonb({"lines":["Fixture reagent description"]}),))
         client=create_app(self.s).test_client()
         for path in ("/","/items","/items?q=20725","/items/20725","/professions","/crafting?status=all","/recipes/98765","/watchlist","/system"):
             response=client.get(path)
             self.assertEqual(response.status_code,200,path)
+        for path,description in (("/professions","Fixture output description"),
+                                 ("/crafting?status=all","Fixture output description"),
+                                 ("/recipes/98765","Fixture reagent description"),
+                                 ("/items/999999","Fixture output description")):
+            html=client.get(path).get_data(as_text=True)
+            self.assertIn("data-item-tooltip",html,path)
+            self.assertIn(description,html,path)
+        watch=client.get("/api/v2/watchlist?ids=20725").json["items"][0]
+        self.assertEqual(watch["tooltip"]["lines"],["Fixture output description"])
+        self.assertEqual(watch["quality"],"Rare")
         # SQL ranking exercises exact stack/commodity accounting on PostgreSQL.
         from auctionhouse.craft_opportunities import opportunities
         from auctionhouse.market_read import snapshot

@@ -70,12 +70,17 @@ document.querySelectorAll(".wow-icon img").forEach(prepareIcon);
 const tooltip=document.createElement("div");tooltip.className="item-tooltip";tooltip.id="item-tooltip";tooltip.setAttribute("role","tooltip");tooltip.hidden=true;document.body.append(tooltip);
 let tooltipTarget=null;
 function hideTooltip(){tooltipTarget?.removeAttribute("aria-describedby");tooltipTarget=null;tooltip.hidden=true;}
+function localItemIcon(id){
+  const icon=document.createElement("span");icon.className="wow-icon";icon.setAttribute("aria-hidden","true");
+  const img=document.createElement("img");img.src="/assets/items/"+id;img.alt="";img.width=56;img.height=56;img.decoding="async";img.referrerPolicy="no-referrer";
+  prepareIcon(img);icon.append(img);return icon;
+}
 function showTooltip(target){
   let data;try{data=JSON.parse(target.dataset.itemTooltip);}catch{return;}
-  if(tooltipTarget===target)return;
+  if(tooltipTarget===target||!Number.isInteger(data.id)||data.id<=0||data.id>2147483647)return;
   hideTooltip();tooltipTarget=target;tooltip.replaceChildren();
   const fallback=document.createElement("div");fallback.className="local-tooltip-content";tooltip.append(fallback);
-  const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true);if(icon){icon.querySelectorAll("img").forEach(prepareIcon);heading.append(icon);}
+  const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true)||localItemIcon(data.id);icon.querySelectorAll("img").forEach(prepareIcon);heading.append(icon);
   const name=document.createElement("strong");name.textContent=data.name;heading.append(name);fallback.append(heading);
   const add=(value,cls)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;(cls==="tooltip-price"?tooltip:fallback).append(p);};
   add([data.quality,data.category,"Item #"+data.id].filter(Boolean).join(" · "),"tooltip-meta");
@@ -93,13 +98,19 @@ function positionTooltip(){
   surface.style.left=Math.max(margin,Math.min(left,window.innerWidth-w-margin))+"px";
   surface.style.top=Math.max(margin,Math.min(below+h<=window.innerHeight-margin?below:above,window.innerHeight-h-margin))+"px";
 }
-document.querySelectorAll("[data-item-tooltip]").forEach(el=>{el.addEventListener("pointerenter",e=>{if(e.pointerType!=="touch")showTooltip(el);});el.addEventListener("pointerleave",()=>{if(document.activeElement!==el&&tooltipTarget===el)hideTooltip();});el.addEventListener("focus",()=>showTooltip(el));el.addEventListener("blur",()=>{if(tooltipTarget===el)hideTooltip();});});
+// Delegation also covers watchlist rows rendered or replaced after page load.
+const tooltipElement=e=>e.target instanceof Element?e.target.closest("[data-item-tooltip]"):null;
+const staysInside=(el,other)=>other instanceof Node&&el.contains(other);
+document.addEventListener("pointerover",e=>{const el=tooltipElement(e);if(el&&e.pointerType!=="touch"&&!staysInside(el,e.relatedTarget))showTooltip(el);});
+document.addEventListener("pointerout",e=>{const el=tooltipElement(e);if(el===tooltipTarget&&el&&!staysInside(el,e.relatedTarget)&&!el.contains(document.activeElement))hideTooltip();});
+document.addEventListener("focusin",e=>{const el=tooltipElement(e);if(el)showTooltip(el);});
+document.addEventListener("focusout",e=>{const el=tooltipElement(e);if(el===tooltipTarget&&el&&!staysInside(el,e.relatedTarget))hideTooltip();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});window.addEventListener("scroll",hideTooltip,true);window.addEventListener("resize",positionTooltip);
 
 // Browser-local watchlist; no account, cookies, external delivery or server writes.
 (() => {
   const key="auctionhouse.watchlist.v2";
-  const load=()=>{try{const x=JSON.parse(localStorage.getItem(key)||"[]");return Array.isArray(x)?x.filter(r=>Number.isSafeInteger(r.id)&&r.id>0).slice(0,60):[]}catch{return []}};
+  const load=()=>{try{const x=JSON.parse(localStorage.getItem(key)||"[]");return Array.isArray(x)?x.filter(r=>Number.isSafeInteger(r.id)&&r.id>0&&r.id<=2147483647).slice(0,60):[]}catch{return []}};
   const save=rows=>{try{localStorage.setItem(key,JSON.stringify(rows));return true}catch{return false}};
   const identity=(id,variant)=>id+":"+(variant||"");
   document.querySelectorAll("[data-watch-item]").forEach(button=>{
@@ -121,6 +132,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});win
   async function render(){
     if(running)return;running=true;
     const rows=load();
+    if(tooltipTarget&&body.contains(tooltipTarget))hideTooltip();
     body.replaceChildren();
     if(!rows.length){status.textContent="Noch keine Gegenstände beobachtet.";running=false;return;}
     status.textContent="Marktdaten werden geladen …";
@@ -137,7 +149,10 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});win
       const tr=document.createElement("tr"),first=add(tr,""),link=document.createElement("a");
       link.href="/items/"+row.id+(row.variant?"?variant="+encodeURIComponent(row.variant):"");
       const data=byId.get(row.id);
-      link.textContent=(data?.name_de||data?.name_en||row.name||"Item #"+row.id)+(row.variant?" · Variante":"");first.append(link);
+      const itemName=data?.name_de||data?.name_en||row.name||"Item #"+row.id;
+      link.className="item-link";
+      link.dataset.itemTooltip=JSON.stringify({id:row.id,name:itemName,category:data?.category||"",quality:data?.tooltip?.quality||data?.quality||null,lines:data?.tooltip?.lines||[],price:money(data?.market)});
+      const label=document.createElement("span");label.textContent=itemName+(row.variant?" · Variante":"");link.append(localItemIcon(row.id),label);first.append(link);
       const variant=row.variant?data?.variants?.find(v=>v.variant_key===row.variant):null;
       const price=row.variant?variant?.minimum_unit_price:data?.minimum;
       const units=row.variant?variant?.buyable_units:data?.units;

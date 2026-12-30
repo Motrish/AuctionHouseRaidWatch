@@ -175,10 +175,11 @@ def create_app(settings=None):
                 state,run=recipe_read.current(c)
                 shot=market_read.snapshot(c,s)
                 rows,total,page,prof,status,sort=opportunities(c,run,shot,request.args,fee)
+                names=recipe_read.names(c,{r["product"] for r in rows if r["product"]},shot)
         except (ValueError,TypeError):
             abort(400)
         return render_template("crafting.html",run=run,shot=shot,fresh=market_read.fresh(shot),rows=rows,total=total,
-            page=page,pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,status=status,sort=sort,fee=fee)
+            page=page,pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,status=status,sort=sort,fee=fee,names=names)
 
     @app.get("/professions")
     def professions():
@@ -189,8 +190,8 @@ def create_app(settings=None):
                 counts=c.execute("""SELECT p AS profession_id,count(*) AS n FROM blizzard_recipe_records r,
                   unnest(r.profession_ids) p WHERE run_id=%s GROUP BY p""",(run["id"],)).fetchall()
                 ids={i for r in records for i in [r["product"],*(m["item_id"] for m in r["definition"].get("reagents") or [])] if i}
-                names=recipe_read.names(c,ids)
                 full=market_read.snapshot(c,s)
+                names=recipe_read.names(c,ids,full)
                 prices={}
                 if full:
                     prices={r["item_id"]:r for r in c.execute("SELECT item_id,minimum,units FROM full_market_item_history WHERE observation_id=%s AND item_id=ANY(%s)",(full["id"],list(ids))).fetchall()}
@@ -242,7 +243,7 @@ def create_app(settings=None):
                     abort(400)
                 variants,offers=market_read.depth(c,full,item_id,variant)
                 _,run=recipe_read.current(c)
-                relations=recipe_read.item_relationships(c,run,item_id)
+                relations=recipe_read.item_relationships(c,run,item_id,full)
                 return render_template("market_item.html",row=current,shot=full,fresh=market_read.fresh(full),
                     variants=variants,offers=offers,variant=variant,relations=relations)
         if item_id not in catalog:
@@ -352,7 +353,7 @@ def create_app(settings=None):
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             full=market_read.snapshot(c,s)
             # One batched query for browser-only price alerts.
-            rows=c.execute("""SELECT i.item_id,i.name_de,i.name_en,h.minimum,h.market,h.units FROM market_items i
+            rows=c.execute("""SELECT i.item_id,i.name_de,i.name_en,i.category,i.quality,i.tooltip,h.minimum,h.market,h.units FROM market_items i
                 LEFT JOIN full_market_item_history h ON i.item_id=h.item_id AND h.observation_id=%s
                 WHERE i.item_id=ANY(%s)""",(full["observation_id"] if full else 0,ids)).fetchall()
             variants={}
@@ -400,8 +401,8 @@ def create_app(settings=None):
             full=market_read.snapshot(c,s)
             result=calculate(c,full,row["definition"],run["id"],quantity,mode,fee,basis)
             ids=set(row["item_ids"])
-            ids.update(x["item_id"] for x in result.get("purchases",[]))
-            names=recipe_read.names(c,ids)
+            ids.update(recipe_read.calculation_item_ids(result))
+            names=recipe_read.names(c,ids,full)
             revisions=c.execute("""SELECT r.run_id,b.captured_at,r.digest FROM blizzard_recipe_records r
                 JOIN blizzard_recipe_runs b ON b.id=r.run_id WHERE r.recipe_id=%s ORDER BY b.captured_at DESC LIMIT 20""",(recipe_id,)).fetchall()
             if request.path.startswith("/api/"):

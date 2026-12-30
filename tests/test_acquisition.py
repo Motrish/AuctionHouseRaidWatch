@@ -2,10 +2,16 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 from auctionhouse.acquisition import item_sources, recipe_source, wowhead_item
-from auctionhouse.recipe_read import by_item, item_relationships
+from auctionhouse.recipe_read import by_item, item_relationships, calculation_item_ids
 
 
 class AcquisitionTests(unittest.TestCase):
+    def test_nested_calculation_items_include_intermediates_and_surplus(self):
+        result={"tree":{"item_id":1,"children":[{"item_id":2,"children":[{"item_id":3,"children":[]}]}]},
+                "purchases":[{"item_id":3}],"surplus":{4:1}}
+        self.assertEqual(calculation_item_ids(result),{1,2,3,4})
+        self.assertEqual(calculation_item_ids({"complete":False}),set())
+
     def test_exact_forever_links_and_conservative_recipe_identity(self):
         self.assertEqual(wowhead_item(20725),"https://www.wowhead.com/forever/de/item=20725")
         self.assertIsNone(wowhead_item("20725"))

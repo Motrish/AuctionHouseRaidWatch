@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "macros.html" import item_icon with context %}
+{% extends "base.html" %}{% from "macros.html" import item_ref with context %}
 {% block title %}Crafting &amp; Gewinn · AuctionHouse{% endblock %}
 {% block body %}
 <div class="heading"><h1>Crafting &amp; Gewinn</h1><p class="muted">Herstellungskosten und aktuelle AH-Angebotspreise · {{market_label}}</p></div>
@@ -17,7 +17,7 @@
 <section class="panel"><div class="section-head"><h2>{{total}} passende Rezepte</h2><small>Marktstand: {{shot.source_at|utc if shot else '—'}}</small></div>
 <div class="table-wrap"><table><thead><tr><th>Herstellung</th><th>Ausbeute</th><th>Materialkosten / Craft</th><th>Kosten / Stück</th><th>AH-Preis / Stück</th><th>Nettoerlös / Craft</th><th>Gewinn / Craft</th><th>ROI</th><th>Im AH</th></tr></thead><tbody>
 {% for r in rows %}<tr>
-<td><a class="item-link" href="{{url_for('recipe_detail',recipe_id=r.recipe_id,mode='buy',quantity=r['yield'] or 1,fee_bps=fee)}}">{% if r.product %}{{item_icon({'id':r.product})}}{% endif %}{{r.name}}</a><small>{% if r.product_name and r.product_name!=r.name %}{{r.product_name}} · {% endif %}#{{r.recipe_id}} {% if not r.recipe_name %}· Rezeptname fehlt{% endif %}</small></td>
+<td>{% set recipe_url=url_for('recipe_detail',recipe_id=r.recipe_id,mode='buy',quantity=r['yield'] or 1,fee_bps=fee) %}{% if r.product %}{{item_ref(r.product,names,r.name,recipe_url)}}{% else %}<a href="{{recipe_url}}">{{r.name}}</a>{% endif %}<small>{% if r.product_name and r.product_name!=r.name %}{{r.product_name}} · {% endif %}#{{r.recipe_id}} {% if not r.recipe_name %}· Rezeptname fehlt{% endif %}</small></td>
 <td>{{r['yield'] or '—'}}</td><td>{{r.cost|money}}</td><td>{{r.unit_cost|money}}</td><td>{{r.price|money}}</td><td>{{r.net|money}}</td>
 <td class="{{'positive' if r.profit is not none and r.profit>0 else 'negative' if r.profit is not none and r.profit<0 else ''}}">{{r.profit|money}}{% if r.profit is none %}<small>{{{'unknown':'Rezeptmechanik unvollständig','missing_material':'Materialangebote fehlen','no_market':'Kein Produktangebot','stale':'Markt veraltet'}.get(r.status,'—')}}</small>{% endif %}</td>
 <td>{{r.roi ~ ' %' if r.roi is not none else '—'}}</td><td>{{r.units}}</td></tr>

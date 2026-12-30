@@ -1,3 +1,7 @@
+## 2.0.0rc7
+
+- Local item tooltips on crafting, recipe lists/details, nested material trees, reagent usage and dynamic watchlist rows. Batch-load local metadata; no new external connections.
+
 ## 2.0.0rc6
 
 - Local item acquisition notes with explicit Wowhead Forever links, recipe learning references and exact Blizzard reagent reverse lookup. No third-party requests from the page.

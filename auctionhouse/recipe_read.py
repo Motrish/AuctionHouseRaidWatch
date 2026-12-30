@@ -58,7 +58,7 @@ def by_item(c,run_id,item_id):
     return related
 
 
-def item_relationships(c,run,item_id):
+def item_relationships(c,run,item_id,shot=None):
     if not run:
         return {"produced":[],"reagents":[],"run":None,"names":{}}
     related=by_item(c,run["id"],item_id)
@@ -68,11 +68,32 @@ def item_relationships(c,run,item_id):
         r["professions"]=[professions.get(pid,f"Beruf #{pid}") for pid in r["profession_ids"]]
     return {"produced":[r for r in related if r["produces"]],
             "reagents":[r for r in related if r["quantity"] is not None],
-            "run":run,"names":names(c,{i for r in related for i in r["output_ids"]})}
+            "run":run,"names":names(c,{i for r in related for i in r["output_ids"]},shot)}
 
 def recipe(c,run_id,recipe_id):
     row=c.execute("SELECT * FROM blizzard_recipe_records WHERE run_id=%s AND recipe_id=%s",(run_id,recipe_id)).fetchone()
     return row if isinstance(row,dict) else None
 
-def names(c,ids):
-    return {r["item_id"]:{**r,"icon_url":icon_path(r["item_id"])} for r in c.execute("SELECT item_id,name_de,name_en FROM market_items WHERE item_id=ANY(%s)",(list(ids),))}
+def names(c,ids,shot=None):
+    """Batch the local item cards, including description and same-snapshot price."""
+    ids=sorted(set(ids))
+    if not ids:
+        return {}
+    rows=c.execute("""SELECT i.item_id,i.name_de,i.name_en,i.category,i.quality,i.tooltip,h.market
+        FROM market_items i LEFT JOIN full_market_item_history h
+          ON h.item_id=i.item_id AND h.observation_id=%s
+        WHERE i.item_id=ANY(%s)""",(shot["id"] if shot else 0,ids))
+    return {r["item_id"]:{**r,"name":r["name_de"] or r["name_en"] or f"Item #{r['item_id']}",
+            "category_label":r["category"] or "","icon_url":icon_path(r["item_id"])} for r in rows}
+
+
+def calculation_item_ids(result):
+    """All item references on the rendered material tree, including intermediates."""
+    ids={r["item_id"] for r in result.get("purchases",[])}
+    ids.update(result.get("surplus",{}))
+    pending=[result["tree"]] if result.get("tree") else []
+    while pending:
+        node=pending.pop()
+        ids.add(node["item_id"])
+        pending.extend(node.get("children") or [])
+    return ids
