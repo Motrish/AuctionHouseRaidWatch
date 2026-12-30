@@ -1,5 +1,5 @@
-{% extends "base.html" %}{% from "macros.html" import freshness with context %}
-{% macro material_link(id) %}{% set i=names.get(id,{}) %}<a href="{{url_for('item',item_id=id)}}">{{i.name_de or i.name_en or 'Item #'~id}}</a>{% endmacro %}
+{% extends "base.html" %}{% from "macros.html" import freshness,item_ref with context %}
+{% macro material_link(id) %}{{item_ref(id,names)}}{% endmacro %}
 {% macro tree(n) %}<li>{{n.quantity}} × {{material_link(n.item_id)}} · {{'Herstellen' if n.method=='craft' else 'Einkauf / Vorrat'}} · {{n.cost|money}}{% if n.children %}<details open><summary>{{n.children|length}} Reagenzien</summary><ul>{% for c in n.children %}{{tree(c)}}{% endfor %}</ul></details>{% endif %}</li>{% endmacro %}
 {% block title %}{{row.definition.name or 'Rezept'}} · AuctionHouse{% endblock %}
 {% block body %}{% set d=row.definition %}<div class="heading"><a href="{{url_for('professions')}}">‹ Rezepte</a><h1>{{d.name or 'Rezept #'~row.recipe_id}}</h1><p class="muted">Blizzard API #{{row.recipe_id}} · {{run.captured_at|utc}} · Revision {{run.id}}</p></div>

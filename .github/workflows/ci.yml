@@ -55,6 +55,8 @@ jobs:
           node tests/browser_filters.cjs
           node tests/browser_market_shell.cjs
           node tests/browser_wowhead.cjs
+          docker compose exec -T auctionhouseraidwatch python - < tests/seed_tooltip_data.py
+          node tests/browser_tooltip_routes.cjs
       - name: Nexus Crystal design fixture (no live market claims)
         run: |
           PYTHONPATH=. python tests/design_fixture.py &
