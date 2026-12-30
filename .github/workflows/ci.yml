@@ -35,7 +35,7 @@ jobs:
         env:
           AH_CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: PYTHONPATH=. python tests/verify_upgrade_restore.py
-      - run: node --check auctionhouse/static/app.js && node --check auctionhouse/static/wowhead_frame.js && node --check auctionhouse/static/wowhead_config.js
+      - run: node --check auctionhouse/static/app.js
       - run: |
           cp .env.example .env
           sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=ci-only/' .env
@@ -62,12 +62,6 @@ jobs:
           trap 'kill "$fixture" 2>/dev/null || true' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8092/items/20725 >/dev/null && break; sleep 1; done
           AH_DESIGN_FIXTURE=1 RAIDWATCH_BROWSER_URL=http://127.0.0.1:8092 node tests/browser_market_shell.cjs
-      - name: Live Wowhead Forever probe (external availability)
-        continue-on-error: true
-        run: node tests/browser_wowhead_live.cjs
-      - name: Live Forever icon probe (external availability)
-        continue-on-error: true
-        run: node tests/browser_icons_live.cjs
       - name: Upload item filter screenshots
         if: always()
         uses: actions/upload-artifact@v4

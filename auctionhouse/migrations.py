@@ -204,6 +204,22 @@ MIGRATIONS = (
         UPDATE blizzard_recipe_state SET next_attempt=now()
           WHERE status='error' AND detail='API schema or database rejected';
     """),
+    (7, "local_item_assets", """
+        CREATE TABLE local_item_assets (
+            item_id integer PRIMARY KEY REFERENCES market_items(item_id),
+            source_url text NOT NULL,
+            body bytea CHECK(octet_length(body)<=262144),
+            mime text CHECK(mime IN ('image/jpeg','image/png','image/webp')),
+            digest text CHECK(length(digest)=64),
+            last_attempt timestamptz NOT NULL DEFAULT now(),
+            CHECK((body IS NULL AND mime IS NULL AND digest IS NULL) OR
+                  (body IS NOT NULL AND mime IS NOT NULL AND digest IS NOT NULL))
+        );
+        -- On upgrade recheck incomplete published recipes, not a running import
+        -- or a failed attempt with a server-directed delay.
+        UPDATE blizzard_recipe_state SET next_attempt=now()
+          WHERE status='ok' AND detail LIKE 'Partial Blizzard inventory:%';
+    """),
 )
 
 

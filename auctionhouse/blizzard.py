@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 import time
+from threading import Lock
 from .http import json_request, TransportError
 from .statistics import normalize
 from .item_visuals import safe_icon_url,tooltip_metadata
@@ -14,8 +15,16 @@ class Blizzard:
         self.token=None
         self.expires=0
         self.validated=False
+        self.auth_lock=Lock()
+        self.rate_lock=Lock()
+        self.next_request=0.0
+        self.paused_until=0.0
 
     def authenticate(self):
+        with self.auth_lock:
+            self._authenticate()
+
+    def _authenticate(self):
         if not self.s.blizzard_id or not self.s.blizzard_secret:
             raise TransportError("Blizzard credentials not configured")
         if self.token and time.monotonic()<self.expires:
@@ -28,13 +37,24 @@ class Blizzard:
         self.expires=time.monotonic()+max(30,int(data.get("expires_in",3600))-60)
 
     def get(self,path,namespace="dynamic",locale=None):
+        # Pace request starts across all threads sharing this client. An HTTP
+        # 429 stops queued starts immediately; external job state persists backoff.
+        with self.rate_lock:
+            if time.monotonic()<self.paused_until:
+                raise TransportError("Upstream HTTP 429",retry_after=max(1,int(self.paused_until-time.monotonic())))
+            delay=max(0,self.next_request-time.monotonic())
+            if delay: time.sleep(delay)
+            self.next_request=time.monotonic()+1/getattr(self.s,"metadata_rps",8)
         self.authenticate()
         query=urlencode({"namespace":f"{namespace}-forever-{self.s.region}","locale":locale or ("en_GB" if self.s.region=="eu" else "en_US")})
         try:
             return json_request(f"https://{self.s.region}.api.blizzard.com{path}?{query}",headers={"Authorization":"Bearer "+self.token})
         except TransportError as exc:
             if str(exc)=="Upstream HTTP 401":
-                self.token=None
+                with self.auth_lock: self.token=None
+            if str(exc)=="Upstream HTTP 429":
+                with self.rate_lock:
+                    self.paused_until=max(self.paused_until,time.monotonic()+max(300,exc.retry_after))
             raise
 
     def item_name(self,item_id,locale):

@@ -98,9 +98,20 @@ class FullStoreIntegration(unittest.TestCase):
             c.execute("INSERT INTO blizzard_recipe_state(singleton,status,detail) VALUES(true,'running','fixture')")
             run=publish(c,report,plan_discovery(now()))
         client=create_app(self.s).test_client()
-        for path in ("/","/items","/items?q=20725","/items/20725","/professions","/recipes/98765","/watchlist","/system"):
+        for path in ("/","/items","/items?q=20725","/items/20725","/professions","/crafting?status=all","/recipes/98765","/watchlist","/system"):
             response=client.get(path)
             self.assertEqual(response.status_code,200,path)
+        # SQL ranking exercises exact stack/commodity accounting on PostgreSQL.
+        from auctionhouse.craft_opportunities import opportunities
+        from auctionhouse.market_read import snapshot
+        from auctionhouse.recipe_read import current
+        with connect(self.s) as c:
+            _,recipe_run=current(c)
+            rows,total,*_=opportunities(c,recipe_run,snapshot(c,self.s),{"status":"all"},500)
+            self.assertEqual(total,1)
+            self.assertEqual(rows[0]["cost"],100)
+            self.assertEqual(rows[0]["price"],34)
+            self.assertEqual(rows[0]["unit_cost"],100)
         market=client.get("/api/v2/items?q=20725").json
         self.assertEqual(market["total"],1)
         self.assertEqual(market["items"][0]["minimum"],34)

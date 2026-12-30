@@ -22,6 +22,7 @@
   </div>
   <div class="nav-group"><span class="nav-label">Berufe</span>
     <a href="{{url_for('professions')}}" {% if request.endpoint in ['professions','recipe_detail'] %}aria-current="page"{% endif %}>Rezepte &amp; Berufe</a>
+    <a href="{{url_for('crafting')}}" {% if request.endpoint=='crafting' %}aria-current="page"{% endif %}>Crafting &amp; Gewinn</a>
   </div>
   <div class="nav-group"><span class="nav-label">Intelligence</span>
     <a href="{{url_for('news')}}" {% if request.path.startswith('/news') or request.path.startswith('/events') %}aria-current="page"{% endif %}>Blueposts &amp; Prognosen</a>

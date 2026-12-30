@@ -1,13 +1,15 @@
 """Standalone HTTP adapter. No credentials in browser. All mutation narrowly scoped."""
 from datetime import timedelta
 from hmac import compare_digest
-from flask import Flask,render_template,request,jsonify,abort,redirect,url_for
+from flask import Flask,render_template,request,jsonify,abort,redirect,url_for,Response
 from . import __version__, market_read, recipe_read
 from .craft_runtime import calculate
+from .craft_opportunities import opportunities
 from .diagnostics import recent
 from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
-from .item_visuals import MEDIA_HOSTS,WOWHEAD_ICON_HOST,forever_icon_url,representative_rows
+from .item_visuals import forever_icon_url,representative_rows
+from .local_assets import icon_path,PLACEHOLDER
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
 from .news import related_news
@@ -19,7 +21,7 @@ def create_app(settings=None):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        wowhead_tooltips=s.wowhead_tooltips,category_labels=CATEGORY_LABELS,all_filter_icon={"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        icon_path=icon_path,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     def operator_authenticated():
         # Authentication is independent of request Origin and proxy headers.
@@ -52,20 +54,12 @@ def create_app(settings=None):
 
     @app.after_request
     def headers(response):
-        # Only the sandboxed, read-only tooltip document can execute Wowhead's code.
-        if request.endpoint=="wowhead_tooltip" and response.status_code==200:
-            response.headers["Content-Security-Policy"]=("default-src 'none'; script-src 'self' https://wow.zamimg.com; "
-                "style-src 'self' 'unsafe-inline' https://wow.zamimg.com; "
-                "img-src data: https://wow.zamimg.com https://static.zamimg.com; font-src https://wow.zamimg.com https://static.zamimg.com; "
-                "connect-src https://nether.wowhead.com https://www.wowhead.com; object-src 'none'; base-uri 'none'; "
-                "frame-src 'none'; frame-ancestors 'self'; form-action 'none'; sandbox allow-scripts")
-            response.headers["X-Frame-Options"]="SAMEORIGIN"
-        else:
-            response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: "+" ".join("https://"+host for host in (*MEDIA_HOSTS,WOWHEAD_ICON_HOST))+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; frame-src "+("'self'" if s.wowhead_tooltips else "'none'")
-            response.headers["X-Frame-Options"]="DENY"
+        # No cross-site resource loading, even when an old .env enables Wowhead.
+        response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; frame-src 'none'"
+        response.headers["X-Frame-Options"]="DENY"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["Referrer-Policy"]="no-referrer"
-        if not request.path.startswith("/static/"):
+        if not request.path.startswith("/static/") and request.endpoint!="local_icon":
             response.headers["Cache-Control"]="no-store"
         return response
 
@@ -101,16 +95,18 @@ def create_app(settings=None):
         return bool(shot and shot["observed_at"]>=now()-timedelta(hours=2) and
                     (not shot["source_at"] or shot["source_at"]>=now()-timedelta(hours=2)))
 
-    @app.get("/tooltip/wowhead/<int:item_id>")
-    def wowhead_tooltip(item_id):
-        if not s.wowhead_tooltips:
+    @app.get("/assets/items/<int:item_id>")
+    def local_icon(item_id):
+        if not 0<item_id<=2147483647:
             abort(404)
-        if item_id not in catalog:
-            with connect(s) as c:
-                if not isinstance(c.execute("SELECT item_id FROM market_items WHERE item_id=%s",(item_id,)).fetchone(),dict):
-                    abort(404)
-        # No market data, session identifiers, credentials or application scripts in the frame.
-        return render_template("wowhead_tooltip.html",item_id=item_id,locale=3 if s.item_locale=="de_DE" else 0)
+        with connect(s) as c:
+            row=c.execute("SELECT body,mime,digest FROM local_item_assets WHERE item_id=%s AND body IS NOT NULL",(item_id,)).fetchone()
+        if not isinstance(row,dict):
+            return Response(PLACEHOLDER,mimetype="image/png",headers={"Cache-Control":"public, max-age=60"})
+        response=Response(bytes(row["body"]),mimetype=row["mime"])
+        response.set_etag(row["digest"])
+        response.headers["Cache-Control"]="public, max-age=86400"
+        return response.make_conditional(request)
 
     @app.get("/healthz")
     def health():
@@ -167,6 +163,21 @@ def create_app(settings=None):
         return render_template("items.html",rows=[r for r in filtered if not selected or r["item_id"]==selected],
                                item_choices=filtered,representatives=representative_rows(rows),categories=categories,
                                category=cat,selected=selected,q=query,shot=shot,fresh=is_fresh(shot))
+
+    @app.get("/crafting")
+    def crafting():
+        try:
+            fee=int(request.args.get("fee_bps","500"))
+            if not 0<=fee<=10000: raise ValueError()
+            with connect(s) as c:
+                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                state,run=recipe_read.current(c)
+                shot=market_read.snapshot(c,s)
+                rows,total,page,prof,status,sort=opportunities(c,run,shot,request.args,fee)
+        except (ValueError,TypeError):
+            abort(400)
+        return render_template("crafting.html",run=run,shot=shot,fresh=market_read.fresh(shot),rows=rows,total=total,
+            page=page,pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,status=status,sort=sort,fee=fee)
 
     @app.get("/professions")
     def professions():
@@ -256,7 +267,7 @@ def create_app(settings=None):
     def api_items():
         with connect(s) as c:
             shot,rows=overview(c,s,catalog)
-        return jsonify(market=s.market,snapshot=shot,items=rows,fresh=is_fresh(shot))
+        return jsonify(market=s.market,snapshot=shot,items=[{**r,"icon_url":icon_path(r["item_id"]),"icon_fallback_url":None} for r in rows],fresh=is_fresh(shot))
 
     @app.get("/api/v1/items/<int:item_id>/history")
     def api_history(item_id):
@@ -443,11 +454,17 @@ def create_app(settings=None):
             recipe_job=state(c)
             direct_run=c.execute("SELECT recipe_count,captured_at FROM blizzard_recipe_runs WHERE id=%s",(recipe_job["run_id"],)).fetchone() if isinstance(recipe_job,dict) and recipe_job.get("run_id") else None
             diagnostics=recent(c,s.market)
+            recipe_coverage=c.execute("""SELECT count(*) FILTER (WHERE definition->>'name' IS NULL) AS unnamed,
+              count(*) FILTER (WHERE definition->'outputs'='{}'::jsonb) AS no_output,
+              count(*) FILTER (WHERE definition->'crafted_quantity'='null'::jsonb) AS no_yield,
+              count(*) FILTER (WHERE definition->'reagents'='null'::jsonb) AS no_reagents
+              FROM blizzard_recipe_records WHERE run_id=%s""",(recipe_job["run_id"] if recipe_job else None,)).fetchone()
+            local_assets=c.execute("SELECT count(*) AS n FROM local_item_assets WHERE body IS NOT NULL").fetchone()["n"]
             metadata_counts=c.execute("""SELECT count(*) AS total,count(*) FILTER (WHERE name_de IS NOT NULL) AS de,
               count(*) FILTER (WHERE name_en IS NOT NULL) AS en,count(*) FILTER (WHERE icon_url IS NOT NULL) AS icons,
               count(*) FILTER (WHERE last_attempt IS NULL) AS pending,count(*) FILTER (WHERE status='missing') AS missing
               FROM market_items""").fetchone()
-        return render_template("system.html",metadata_counts=metadata_counts,tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
+        return render_template("system.html",local_assets=local_assets,settings=s,recipe_coverage=recipe_coverage,metadata_counts=metadata_counts,tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
             last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
             item_locale=s.item_locale,visual_count=visual_count,full=full,market_job=market_job,recipe_job=recipe_job,direct_run=direct_run,diagnostics=diagnostics,full_enabled=s.full_market_enabled,recipe_enabled=s.recipes_enabled,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))

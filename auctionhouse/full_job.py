@@ -91,7 +91,7 @@ def run_full_job(settings, blizzard, *, approved=False, clock=lambda:datetime.no
             reason="rate_limited" if str(exc)=="Upstream HTTP 429" else "upstream_error"
             with c.transaction():
                 kind,http,retry=fault(exc)
-                event(c,MARKET,"market","capture","error",reason=kind,http_status=http,retry_after_seconds=retry,elapsed_ms=max(0,int((clock()-current).total_seconds()*1000)))
+                event(c,MARKET,"market","capture","error",reason=kind,http_status=http,retry_after_seconds=max(300,retry) if http==429 else retry,elapsed_ms=max(0,int((clock()-current).total_seconds()*1000)))
                 return _next_failure(c,clock(),previous_failures,settings.poll_minutes,reason,
                                      exc.retry_after if reason=="rate_limited" else 0)
         except (ValueError,psycopg.Error) as exc:

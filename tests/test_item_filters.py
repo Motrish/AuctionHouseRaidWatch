@@ -84,9 +84,9 @@ class ItemFilterTests(unittest.TestCase):
             r=self.client.get('/items?q='+query);self.assertEqual(self.table_items(r.data),['/items/13444'])
         tags=Markup(r.data).tags
         payload=[json.loads(v['data-item-tooltip']) for _,v in tags if 'data-item-tooltip' in v]
-        self.assertTrue(any(x['id']==13444 and x['icon']==forever_icon_url(13444) and x['lines']==['Test <script>alert(1)</script>'] for x in payload))
+        self.assertTrue(any(x['id']==13444 and x['icon']=='/assets/items/13444' and x['lines']==['Test <script>alert(1)</script>'] for x in payload))
         self.assertNotIn(b'<script>alert(1)</script>',r.data)
-        self.assertIn('https://render.worldofwarcraft.com',r.headers['Content-Security-Policy'])
+        self.assertNotIn('https://render.worldofwarcraft.com',r.headers['Content-Security-Policy'])
     def test_dashboard_picker_and_details(self):
         r=self.client.get('/');self.assertEqual(r.status_code,200)
         tags=Markup(r.data).tags;self.assertNotIn('select',[t for t,_ in tags])
@@ -104,36 +104,24 @@ class ItemFilterTests(unittest.TestCase):
         self.assertIn(b'data-material-id="13463" data-material-quantity="3"',fixture.data)
         self.assertIn(b'data-material-id="8925" data-material-quantity="1"',fixture.data)
         self.assertEqual(self.client.get('/items/13444').status_code,200)
-    def test_wowhead_frame_isolation_and_locale(self):
-        page=self.client.get('/items?category=Potions&item=13444')
-        csp=page.headers['Content-Security-Policy']
-        self.assertIn("script-src 'self';",csp)
-        directives={part.split()[0]:part.split()[1:] for part in csp.split(';') if part.strip()}
-        self.assertIn('https://wow.zamimg.com',directives['img-src'])
-        self.assertFalse(any('zamimg.com' in value for key,values in directives.items() if key!='img-src' for value in values))
-        self.assertNotIn('unsafe-inline',csp)
-        self.assertIn('frame-src \'self\'',csp)
-        self.assertEqual(page.headers['X-Frame-Options'],'DENY')
-        self.assertTrue(any(v.get('data-wowhead-url')=='/tooltip/wowhead/13444' for _,v in Markup(page.data).tags))
-        frame=self.client.get('/tooltip/wowhead/13444')
-        self.assertEqual(frame.status_code,200)
-        self.assertEqual(frame.headers['X-Frame-Options'],'SAMEORIGIN')
-        frame_csp=frame.headers['Content-Security-Policy']
-        self.assertIn('sandbox allow-scripts',frame_csp)
-        self.assertNotIn('allow-same-origin',frame_csp)
-        self.assertIn("form-action 'none'",frame_csp)
-        self.assertIn("connect-src https://nether.wowhead.com https://www.wowhead.com",frame_csp)
-        self.assertIn(b'data-locale="3"',frame.data)
-        self.assertIn(b'https://wow.zamimg.com/js/tooltips.js',frame.data)
-        self.assertNotIn(b'BLIZZARD_CLIENT_SECRET',frame.data)
-        self.assertNotIn(b'app.js',frame.data)
-        self.assertEqual(self.client.get('/tooltip/wowhead/999999999').status_code,404)
-        english=create_app(replace(load(),item_locale='en_GB')).test_client()
-        self.assertIn(b'data-locale="0"',english.get('/tooltip/wowhead/13444').data)
-        disabled=create_app(replace(load(),wowhead_tooltips=False)).test_client()
-        self.assertNotIn(b'data-wowhead-url=',disabled.get('/items?q=13444').data)
-        self.assertEqual(disabled.get('/tooltip/wowhead/13444').status_code,404)
-        self.assertIn("frame-src 'none'",disabled.get('/items').headers['Content-Security-Policy'])
+    def test_local_tooltip_and_asset_policy_even_with_old_setting(self):
+        for setting in (False,True):
+            client=create_app(replace(load(),wowhead_tooltips=setting)).test_client()
+            page=client.get('/items?category=Potions&item=13444')
+            csp=page.headers['Content-Security-Policy']
+            self.assertIn("script-src 'self';",csp)
+            self.assertIn("img-src 'self' data:",csp)
+            self.assertIn("connect-src 'self';",csp)
+            self.assertIn("frame-src 'none'",csp)
+            self.assertNotIn('https://',csp)
+            self.assertNotIn(b'data-wowhead-url=',page.data)
+            self.assertEqual(client.get('/tooltip/wowhead/13444').status_code,404)
+            self.assertTrue(all(v['src'].startswith('/assets/items/') for t,v in Markup(page.data).tags if t=='img'))
+            with patch('auctionhouse.local_assets.request',side_effect=AssertionError('No browser fetch')):
+                response=client.get('/assets/items/13444')
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.mimetype,'image/png')
+                self.assertIn('max-age=60',response.headers['Cache-Control'])
     def test_forever_icons_complete_and_filter_state(self):
         catalog=load_catalog()
         self.assertEqual(set(map(int,FOREVER_ICONS)),set(catalog)|{4496})
@@ -148,9 +136,9 @@ class ItemFilterTests(unittest.TestCase):
         self.assertEqual(len(choices),3)
         self.assertTrue(all(v['data-item-active']=='true' for v in choices))
         self.assertNotIn(b'icon-fallback',response.data)
-        self.assertIn(forever_icon_url(4496).encode(),response.data)
+        self.assertIn(b"/assets/items/4496",response.data)
         for i in CATEGORY_REPRESENTATIVES.values():
-            self.assertIn(forever_icon_url(i).encode(),response.data)
+            self.assertIn(f"/assets/items/{i}".encode(),response.data)
         selected=self.client.get('/items?category=Food&item=18254')
         choices=[v for t,v in Markup(selected.data).tags if t=='a' and 'item-choice' in v.get('class','')]
         self.assertEqual([v['data-item-active'] for v in choices].count('true'),1)

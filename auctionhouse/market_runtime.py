@@ -1,5 +1,7 @@
 """Full market reader and bounded official Blizzard item metadata worker."""
 import time
+from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
 from .db import connect, save_snapshot
 from .full_capture import MARKET
 from .full_job import run_full_job
@@ -12,6 +14,11 @@ from psycopg.types.json import Jsonb
 
 
 def capture_runtime(s, blizzard, catalog):
+    with connect(s) as c:
+        paused=c.execute("""SELECT EXISTS(SELECT 1 FROM runtime_diagnostics WHERE market=%s
+           AND reason='rate_limited' AND recorded_at+retry_after_seconds*interval '1 second'>now()) AS paused""",(s.market,)).fetchone()["paused"]
+    if paused:
+        return "Blizzard: Retry-After aktiv"
     result=run_full_job(s,blizzard,approved=True)
     if result.status not in {"stored","unchanged","not_due"}:
         raise TransportError("Full-market capture: "+result.status)
@@ -51,12 +58,13 @@ def metadata(doc, ident, locale):
             "binding":binding,"tooltip":tooltip_metadata(doc,locale)}
 
 
-def refresh_market_metadata(s,blizzard,limit=48):
+def refresh_market_metadata(s,blizzard,limit=None):
+    limit=limit or s.metadata_batch
     if not s.blizzard_id or not s.blizzard_secret:
         return "Blizzard-Zugangsdaten fehlen"
     with connect(s) as c:
         paused=c.execute("""SELECT EXISTS(SELECT 1 FROM runtime_diagnostics WHERE market=%s
-          AND component='metadata' AND reason='rate_limited' AND recorded_at+retry_after_seconds*interval '1 second'>now()) AS paused""",(s.market,)).fetchone()["paused"]
+          AND component IN ('metadata','recipes','market') AND reason='rate_limited' AND recorded_at+retry_after_seconds*interval '1 second'>now()) AS paused""",(s.market,)).fetchone()["paused"]
         if paused:
             return "Blizzard-Metadaten: Retry-After aktiv"
         # Reuse only independently verified Blizzard names/icons from the old
@@ -71,25 +79,12 @@ def refresh_market_metadata(s,blizzard,limit=48):
         pending=c.execute("""SELECT i.item_id FROM market_items i
           LEFT JOIN full_market_state f ON f.market=%s
           LEFT JOIN full_market_item_history h ON h.observation_id=f.observation_id AND h.item_id=i.item_id
-          WHERE i.last_attempt IS NULL OR i.last_attempt<now()-CASE WHEN i.status='ok' THEN interval '7 days' ELSE interval '1 day' END
+          WHERE i.last_attempt IS NULL OR i.last_attempt<now()-CASE WHEN i.status='ok' AND i.icon_url IS NOT NULL THEN interval '7 days' WHEN i.status='ok' THEN interval '6 hours' ELSE interval '1 day' END
           ORDER BY (i.last_attempt IS NOT NULL),coalesce(h.units,0) DESC,i.item_id LIMIT %s""",(MARKET,limit)).fetchall()
-    done=0
     start=time.monotonic()
     def get(path,locale):
-        # At most ten requests/sec from this job, plus the separate bounded
-        # recipe traversal. On 429, persist server-directed backoff.
-        time.sleep(0.1)
-        try:
-            return blizzard.get(path,namespace="static",locale=locale)
-        except TransportError as exc:
-            if str(exc)=="Upstream HTTP 429":
-                reason,http,retry=fault(exc)
-                with connect(s) as c:
-                    event(c,s.market,"metadata","refresh","error",reason=reason,http_status=http,retry_after_seconds=max(300,retry),count=done)
-            raise
-    for row in pending:
-        if time.monotonic()-start>25:
-            break
+        return blizzard.get(path,namespace="static",locale=locale)
+    def one(row):
         ident=row["item_id"]
         docs={}
         for locale in ("de_DE","en_GB"):
@@ -101,14 +96,23 @@ def refresh_market_metadata(s,blizzard,limit=48):
                     raise
         preferred=docs.get(s.item_locale) or docs.get("en_GB") or docs.get("de_DE") or {}
         icon=None
+        media_status="media_not_requested"
         if docs:
             try:
                 media,_=get(f"/data/wow/media/item/{ident}",s.item_locale)
-                if isinstance(media,dict) and media.get("id")==ident and isinstance(media.get("assets"),list):
-                    icon=next((url for a in media["assets"] if isinstance(a,dict) and a.get("key")=="icon" and (url:=safe_icon_url(a.get("value")))),None)
+                if not isinstance(media,dict) or media.get("id")!=ident:
+                    media_status="media_identity"
+                elif not isinstance(media.get("assets"),list):
+                    media_status="media_shape"
+                else:
+                    # Only recognized API icon keys and official raster URLs.
+                    candidates=[a for a in media["assets"] if isinstance(a,dict) and a.get("key")=="icon"]
+                    icon=next((url for a in candidates if (url:=safe_icon_url(a.get("value")))),None)
+                    media_status="media_ok" if icon else "media_url_rejected" if candidates else "media_no_icon"
             except TransportError as exc:
                 if str(exc)!="Upstream HTTP 404":
                     raise
+                media_status="media_404"
         values=(docs.get("de_DE",{}).get("name"),docs.get("en_GB",{}).get("name"),preferred.get("category"),preferred.get("subclass"),
                 preferred.get("quality"),preferred.get("level"),preferred.get("binding"),icon,
                 Jsonb(preferred["tooltip"]) if preferred.get("tooltip") else None)
@@ -118,5 +122,23 @@ def refresh_market_metadata(s,blizzard,limit=48):
               item_level=coalesce(%s,item_level),binding=coalesce(%s,binding),icon_url=coalesce(%s,icon_url),
               tooltip=coalesce(%s,tooltip),last_attempt=now(),last_success=CASE WHEN %s='ok' THEN now() ELSE last_success END,status=%s
               WHERE item_id=%s""",(*values,"ok" if docs else "missing","ok" if docs else "missing",ident))
-        done+=1
-    return f"Metadaten: {done} direkte Blizzard-IDs geprüft"
+        return media_status
+    counts=Counter()
+    try:
+        # Bounded batches avoid queueing thousands of requests after a fault.
+        # Save successful items individually, wait for in-flight work only.
+        with ThreadPoolExecutor(max_workers=s.metadata_workers) as pool:
+            for offset in range(0,len(pending),s.metadata_workers):
+                if time.monotonic()-start>45:
+                    break
+                counts.update(pool.map(one,pending[offset:offset+s.metadata_workers]))
+    except TransportError as exc:
+        reason,http,retry=fault(exc)
+        with connect(s) as c:
+            event(c,s.market,"metadata","refresh","error",reason=reason,http_status=http,
+                  retry_after_seconds=max(300,retry) if http==429 else retry,count=sum(counts.values()))
+        raise
+    with connect(s) as c:
+        for reason,count in counts.items():
+            event(c,s.market,"metadata","refresh","ok" if reason=="media_ok" else "progress",reason=reason,count=count)
+    return f"Metadaten: {sum(counts.values())} direkte Blizzard-IDs geprüft, {counts['media_ok']} Icon-URLs aufgelöst"

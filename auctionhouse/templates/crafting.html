@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "macros.html" import item_icon with context %}
+{% block title %}Crafting &amp; Gewinn · AuctionHouse{% endblock %}
+{% block body %}
+<div class="heading"><h1>Crafting &amp; Gewinn</h1><p class="muted">Herstellungskosten und aktuelle AH-Angebotspreise · {{market_label}}</p></div>
+{% if not run %}<div class="notice">Noch kein verifizierter Blizzard-Rezeptimport.</div>{% endif %}
+{% if not fresh %}<div class="notice">Keine aktuellen Marktdaten. Gewinne werden erst mit frischen Preisen berechnet. „Alle“ zeigt auch nicht berechenbare Rezepte.</div>{% endif %}
+<section class="panel">
+<form class="filters" method="get">
+<label>Gegenstand oder Rezept<input type="search" name="q" maxlength="100" value="{{request.args.get('q','')[:100]}}" placeholder="Name oder ID"></label>
+<label>Beruf<select name="profession"><option value="0">Alle Berufe</option>{% if run %}{% for p in run.inventory %}<option value="{{p.profession_id}}" {{'selected' if prof==p.profession_id}}>{{p.name or 'Beruf #'~p.profession_id}}</option>{% endfor %}{% endif %}</select></label>
+<label>Auswahl<select name="status">{% for k,v in [('profitable','Nur profitabel'),('all','Alle Rezepte'),('unprofitable','Nicht profitabel'),('incomplete','Nicht berechenbar')] %}<option value="{{k}}" {{'selected' if status==k}}>{{v}}</option>{% endfor %}</select></label>
+<label>Sortierung<select name="sort">{% for k,v in [('profit','Gewinn absteigend'),('roi','Rendite absteigend'),('cost','Herstellungskosten aufsteigend'),('price','AH-Preis absteigend'),('units','Angebotsmenge absteigend')] %}<option value="{{k}}" {{'selected' if sort==k}}>{{v}}</option>{% endfor %}</select></label>
+<label>AH-Gebühr (500 = 5 %)<input name="fee_bps" min="0" max="10000" type="number" value="{{fee}}"></label>
+<button>Filtern</button><a href="{{url_for('crafting')}}">Zurücksetzen</a>
+</form>
+</section>
+<section class="panel"><div class="section-head"><h2>{{total}} passende Rezepte</h2><small>Marktstand: {{shot.source_at|utc if shot else '—'}}</small></div>
+<div class="table-wrap"><table><thead><tr><th>Herstellung</th><th>Ausbeute</th><th>Materialkosten / Craft</th><th>Kosten / Stück</th><th>AH-Preis / Stück</th><th>Nettoerlös / Craft</th><th>Gewinn / Craft</th><th>ROI</th><th>Im AH</th></tr></thead><tbody>
+{% for r in rows %}<tr>
+<td><a class="item-link" href="{{url_for('recipe_detail',recipe_id=r.recipe_id,mode='buy',quantity=r['yield'] or 1,fee_bps=fee)}}">{% if r.product %}{{item_icon({'id':r.product})}}{% endif %}{{r.name}}</a><small>{% if r.product_name and r.product_name!=r.name %}{{r.product_name}} · {% endif %}#{{r.recipe_id}} {% if not r.recipe_name %}· Rezeptname fehlt{% endif %}</small></td>
+<td>{{r['yield'] or '—'}}</td><td>{{r.cost|money}}</td><td>{{r.unit_cost|money}}</td><td>{{r.price|money}}</td><td>{{r.net|money}}</td>
+<td class="{{'positive' if r.profit is not none and r.profit>0 else 'negative' if r.profit is not none and r.profit<0 else ''}}">{{r.profit|money}}{% if r.profit is none %}<small>{{{'unknown':'Rezeptmechanik unvollständig','missing_material':'Materialangebote fehlen','no_market':'Kein Produktangebot','stale':'Markt veraltet'}.get(r.status,'—')}}</small>{% endif %}</td>
+<td>{{r.roi ~ ' %' if r.roi is not none else '—'}}</td><td>{{r.units}}</td></tr>
+{% else %}<tr><td colspan="9">Keine passenden Ergebnisse. Filter „Alle Rezepte“ zeigt auch fehlende Preise und unvollständige Mechaniken.</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="pagination">{% if page>1 %}<a href="{{url_for('crafting',**dict(request.args,page=page-1))}}">‹ Zurück</a>{% endif %}<span>{{page}} / {{pages}}</span>{% if page<pages %}<a href="{{url_for('crafting',**dict(request.args,page=page+1))}}">Weiter ›</a>{% endif %}</div>
+<p class="muted">Ein Craft, minimale garantierte Ausbeute laut API, direkter Reagenzienkauf aus maximal 250 günstigsten Angeboten je Material; reguläre Stapel werden vollständig bezahlt. AH-Preis ist das niedrigste Angebot der unveränderten Itemvariante, kein tatsächlicher Verkauf. Erlös nach eingestellter AH-Gebühr, ohne Deposit, Procs, Lernvoraussetzungen oder Verkaufswahrscheinlichkeit. Detailrechner unterstützt weitere Mengen und Zwischenprodukte.</p></section>
+{% endblock %}

@@ -213,8 +213,9 @@ def run():
                     supervised(s,"event_classification",5,lambda:process_news(s,catalog))
                     supervised(s,"event_checks",5,lambda:process_checks(s))
                     supervised(s,"item_ai",1,lambda:item_jobs(s,catalog))
-                    supervised(s,"item_names",15,lambda:refresh_item_names(s,blizzard,catalog))
-                    supervised(s,"item_visuals",5,lambda:refresh_item_visuals(s,blizzard,catalog))
+                    if not s.full_market_enabled:
+                        supervised(s,"item_names",15,lambda:refresh_item_names(s,blizzard,catalog))
+                        supervised(s,"item_visuals",5,lambda:refresh_item_visuals(s,blizzard,catalog))
                     time.sleep(10)
         except psycopg.Error:
             log.warning("Database unavailable; retry in 20 seconds")

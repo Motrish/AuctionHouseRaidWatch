@@ -5,6 +5,8 @@ from email.utils import parsedate_to_datetime
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from .item_visuals import safe_icon_url, WOWHEAD_ICON_HOST
+import re
 
 class TransportError(RuntimeError):
     def __init__(self, message, *, retry_after=0):
@@ -41,7 +43,8 @@ UPSTREAM_HOSTS = frozenset({
 def allowed_upstream(url):
     try:
         parts = urlsplit(url)
-        return (parts.scheme == "https" and parts.hostname in UPSTREAM_HOSTS
+        return (parts.scheme == "https" and (parts.hostname in UPSTREAM_HOSTS or safe_icon_url(url) or
+                (parts.netloc==WOWHEAD_ICON_HOST and re.fullmatch(r"/images/wow/icons/large/[a-z0-9_-]{1,128}\.jpg",parts.path) and not parts.query))
                 and parts.port in (None, 443) and parts.username is None
                 and parts.password is None and not parts.fragment
                 and "\\" not in url and not any(ord(ch) < 33 for ch in url))

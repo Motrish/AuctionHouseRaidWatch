@@ -3,7 +3,7 @@ from datetime import timedelta
 from .full_capture import MARKET
 from .full_store import latest_full_market
 from .statistics import change,signal
-from .item_visuals import safe_icon_url
+from .local_assets import icon_path
 from .db import now
 
 PAGE_SIZE=60
@@ -34,7 +34,7 @@ def row_view(row, locale):
     r["name_en"]=r.get("name_en") or r["name"]
     r["category_label"]=r.get("category") or "Unbekannt"
     r["category"]=r["category_label"]
-    r["icon_url"]=safe_icon_url(r.get("icon_url"))
+    r["icon_url"]=icon_path(i)
     r["name_source"]="Blizzard API" if r.get("name_de") or r.get("name_en") else "Unbekannte Item-ID"
     r["source"]="https://develop.battle.net/"
     r["name_locale"]=locale

@@ -29,11 +29,17 @@ class Settings:
     ai_daily_limit: int
     news_enabled: bool
     item_locale: str = "de_DE"
-    wowhead_tooltips: bool = True
+    wowhead_tooltips: bool = False  # legacy setting; browser widget removed
     operator_token: str = field(default="", repr=False)
     full_market_enabled: bool = True
     recipes_enabled: bool = True
     recipe_request_budget: int = 5000
+    metadata_workers: int = 8
+    metadata_batch: int = 160
+    metadata_rps: int = 8
+    recipe_workers: int = 6
+    recipe_rps: int = 6
+    recipe_refresh_hours: int = 6
 
     @property
     def market(self):
@@ -90,12 +96,15 @@ def load():
     if operator_token and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", operator_token):
         raise ValueError("AH_OPERATOR_TOKEN must be a random URL-safe token of 32–128 characters")
     return Settings(database_url, region, ruleset, house,
-                    faction, origin, integer("AH_POLL_INTERVAL_MINUTES",15,5,1440),
+                    faction, origin, integer("AH_MARKET_REFRESH_MINUTES",5 if os.getenv("AH_POLL_INTERVAL_MINUTES","15")=="15" else integer("AH_POLL_INTERVAL_MINUTES",5,5,1440),5,1440),
                     integer("AI_ANALYSIS_INTERVAL_MINUTES",30,10,1440), integer("NEWS_POLL_INTERVAL_MINUTES",15,10,1440),
                     provider, os.getenv("AI_MODEL","").strip(), os.getenv(keys[provider],"").strip() if keys[provider] else "",
                     os.getenv("BLIZZARD_CLIENT_ID",""), os.getenv("BLIZZARD_CLIENT_SECRET",""),
                     integer("AI_MAX_CALLS_PER_UTC_DAY",120,1,2000), os.getenv("NEWS_ENABLED","true").lower()=="true", item_locale,
-                    os.getenv("WOWHEAD_TOOLTIPS_ENABLED","true").lower()=="true", operator_token,
+                    False, operator_token,
                     os.getenv("AH_FULL_MARKET_ENABLED","true").lower()=="true",
                     os.getenv("AH_RECIPES_ENABLED","true").lower()=="true",
-                    integer("AH_RECIPE_REQUEST_BUDGET",5000,10,10000))
+                    integer("AH_RECIPE_REQUEST_BUDGET",5000,10,10000),
+                    integer("AH_METADATA_WORKERS",8,1,16), integer("AH_METADATA_BATCH",160,16,500),
+                    integer("AH_METADATA_RPS",8,1,12), integer("AH_RECIPE_WORKERS",6,1,12),
+                    integer("AH_RECIPE_RPS",6,1,10), integer("AH_RECIPE_REFRESH_HOURS",6,2,24))

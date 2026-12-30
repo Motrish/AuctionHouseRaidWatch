@@ -1,0 +1,54 @@
+import unittest
+from unittest.mock import patch
+from auctionhouse.local_assets import download,image_type,PLACEHOLDER
+from auctionhouse.http import TransportError,allowed_upstream
+from auctionhouse.craft_opportunities import quote
+from auctionhouse.recipe_blizzard import capture
+from test_recipe_blizzard import Client
+
+class RC4Tests(unittest.TestCase):
+    def test_icon_fetch_validates_exact_source_and_bytes(self):
+        self.assertEqual(image_type(PLACEHOLDER,{"Content-Type":"image/png"}),"image/png")
+        with self.assertRaises(TransportError):
+            image_type(b"<script>alert(1)</script>",{"Content-Type":"image/png"})
+        self.assertFalse(allowed_upstream("https://wow.zamimg.com/js/tooltips.js"))
+        self.assertFalse(allowed_upstream("https://render.worldofwarcraft.com/file.svg"))
+        with patch("auctionhouse.local_assets.request",return_value=(PLACEHOLDER,{"Content-Type":"image/png"})) as fetch:
+            body,mime,digest=download(1,"https://render.worldofwarcraft.com/eu/icons/56/icon.png")
+            self.assertEqual(body,PLACEHOLDER)
+            self.assertEqual(mime,"image/png")
+            self.assertEqual(len(digest),64)
+            self.assertEqual(fetch.call_count,1)
+            with self.assertRaises(TransportError):
+                download(1,"https://evil.invalid/icon.png")
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_parallel_recipe_result_and_missing_fields(self,_):
+        result=capture(Client(),approved=True,allow_partial=True,workers=3,interval=0.15)
+        self.assertEqual(result["request_count"],6)
+        self.assertEqual(result["records"][0]["blizzard_recipe_id"],345)
+        self.assertIn("outputs",result["records"][1]["missing_fields"])
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_bounded_second_locale_repairs_exact_recipe_name(self,_):
+        client=Client()
+        client.docs["/data/wow/recipe/999999"]["name"]="Other"
+        initial=client.get
+        def get(path,*,namespace,locale):
+            doc,headers=initial(path,namespace=namespace,locale=locale)
+            if path.endswith("/recipe/345"):
+                doc["name"]=None if locale=="de_DE" else "Verified English"
+            return doc,headers
+        client.get=get
+        report=capture(client,approved=True,locale="de_DE",allow_partial=True,workers=2,
+                       fallback_budget=1,interval=0.15)
+        self.assertEqual(report["request_count"],7)
+        self.assertEqual(report["records"][0]["name"],"Verified English")
+        self.assertEqual(report["records"][0]["name_locale"],"en_GB")
+    def test_profit_net_yield_fee_and_unknown(self):
+        r={"outputs":{"crafted_item":1},"crafted_quantity":{"minimum":2,"maximum":4},
+           "reagents":[{"item_id":2,"quantity":3}]}
+        result=quote(r,{1:(100,15)},{(2,3):125},500,current=True)
+        self.assertEqual((result["cost"],result["unit_cost"],result["net"],result["profit"]),(125,63,190,65))
+        self.assertEqual(result["roi"],52)
+        self.assertIsNone(quote(r,{1:(100,15)},{(2,3):125},500,current=False)["profit"])
+        self.assertIsNone(quote(r,{1:(100,15)},{},500,current=True)["profit"])
+        self.assertEqual(quote({**r,"crafted_quantity":None},{1:(100,15)},{(2,3):125},500,current=True)["status"],"unknown")
