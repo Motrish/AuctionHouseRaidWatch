@@ -1,8 +1,8 @@
 {% macro item_icon(r) -%}
-{% if r.icon_url %}<span class="wow-icon" aria-hidden="true"><img src="{{r.icon_url}}" {% if r.icon_fallback_url %}data-fallback-src="{{r.icon_fallback_url}}"{% endif %} alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>{% endif %}
+{% if r.item_id is defined or r.id is defined %}<span class="wow-icon" aria-hidden="true"><img src="{{icon_path(r.item_id|default(r.id))}}" alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>{% endif %}
 {%- endmacro %}
 {% macro item_tooltip(r) -%}
-{% if wowhead_tooltips %}data-wowhead-url="{{url_for('wowhead_tooltip',item_id=r.item_id|default(r.id))}}" {% endif %}data-item-tooltip='{{dict(name=r.name,category=r.category_label|default(''),id=r.item_id|default(r.id),quality=(r.tooltip or {}).get('quality') if r.tooltip is defined else none,lines=(r.tooltip or {}).get('lines',[]) if r.tooltip is defined else [],icon=r.icon_url|default(none),price=r.market|money if r.market is defined else none)|tojson}}'
+data-item-tooltip='{{dict(name=r.name,category=r.category_label|default(''),id=r.item_id|default(r.id),quality=(r.tooltip or {}).get('quality') if r.tooltip is defined else none,lines=(r.tooltip or {}).get('lines',[]) if r.tooltip is defined else [],icon=icon_path(r.item_id|default(r.id)),price=r.market|money if r.market is defined else none)|tojson}}'
 {%- endmacro %}
 {% macro item_link(r) -%}
 <a class="item-link" href="{{url_for('item',item_id=r.item_id|default(r.id))}}" {{item_tooltip(r)}}>{{item_icon(r)}}<span>{{r.name}}</span></a>

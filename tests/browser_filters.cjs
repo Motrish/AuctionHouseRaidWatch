@@ -5,8 +5,6 @@ const fs = require('node:fs');
   const browser = await chromium.launch({channel:'chrome',headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1440,height:1000}});
-    await page.route("https://wow.zamimg.com/js/tooltips.js",route=>route.abort());
-    await page.route("https://wow.zamimg.com/images/wow/icons/large/*.jpg",route=>route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r1sAAAAASUVORK5CYII=','base64')}));
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     const base=process.env.RAIDWATCH_BROWSER_URL || 'http://127.0.0.1:8091';
     const filterSizes=()=>page.locator('.compact-filters').evaluate(el=>{
@@ -27,7 +25,7 @@ const fs = require('node:fs');
 
     assert.equal(await page.locator('select').count(),0);
     const allCount=await page.locator('tbody tr .item-link').count();
-    assert.equal(await page.locator('.item-choice img[src^="https://wow.zamimg.com/images/wow/icons/large/"]').count(),allCount);
+    assert.equal(await page.locator('.item-choice img[src^="/assets/items/"]').count(),allCount);
     assert.equal(await page.locator('.filter-tiles[aria-label="Kategorien"] .filter-tile img').count(),9);
     assert.equal(await page.locator('.icon-fallback').count(),0);
     await page.getByRole('link',{name:'Buff-Food',exact:true}).click();

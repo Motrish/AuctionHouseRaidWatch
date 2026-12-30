@@ -77,6 +77,18 @@ def publish(c, report, plan):
     detail=(f"Partial Blizzard inventory: {len(report.get('incomplete_professions',[]))} unsupported professions; "
             f"{len(report.get('unknown_mechanics',[]))} recipes with unknown mechanics"
             if partial or report.get("unknown_mechanics") else "Direct Blizzard API inventory; game-wide completeness not verified")
+    # Names embedded in verified Blizzard item references fill gaps even if
+    # the separate item resource is unavailable. Never overwrite known names.
+    update_names=("UPDATE market_items SET name_de=coalesce(name_de,%s) WHERE item_id=%s" if report["locale"]=="de_DE"
+                  else "UPDATE market_items SET name_en=coalesce(name_en,%s) WHERE item_id=%s")
+    names={}
+    for record in report["records"]:
+        for key,label in record.get("item_names",{}).items():
+            if int(key) in item_ids: names[int(key)]=label
+    if names:
+        with c.cursor() as cur:
+            cur.executemany(update_names,
+                            [(label,ident) for ident,label in names.items()])
     # Never delete earlier runs, including records absent from a later inventory.
     c.execute("""UPDATE blizzard_recipe_state SET run_id=%s,last_success=now(),daily_slot=%s,
         weekly_slot=CASE WHEN %s='full' THEN %s ELSE weekly_slot END,next_attempt=%s,
@@ -95,13 +107,16 @@ def sync_once(s, client, *, fetch=capture):
         current=now()
         with c.transaction():
             old=state(c)
+            paused=c.execute("""SELECT max(recorded_at+retry_after_seconds*interval '1 second') AS until
+                FROM runtime_diagnostics WHERE market=%s AND reason='rate_limited'
+                AND recorded_at+retry_after_seconds*interval '1 second'>now()""",(s.market,)).fetchone()["until"]
+            if paused: return "not_due"
             if old and old["next_attempt"]>current:
                 return "not_due"
             plan=plan_discovery(current,last_daily_slot=old["daily_slot"] if old else None,
                                  last_full_slot=old["weekly_slot"] if old else None)
             if not plan["kind"]:
-                c.execute("UPDATE blizzard_recipe_state SET next_attempt=%s WHERE singleton",(plan["next_daily"],))
-                return "not_due"
+                plan["kind"]="delta"  # additional bounded periodic reconciliation
             c.execute("""INSERT INTO blizzard_recipe_state(singleton,last_started,next_attempt,status,detail)
               VALUES(true,now(),%s,'running','Direct Blizzard inventory scan') ON CONFLICT(singleton) DO UPDATE SET
               last_started=now(),next_attempt=excluded.next_attempt,status='running',detail=excluded.detail""",
@@ -112,8 +127,9 @@ def sync_once(s, client, *, fetch=capture):
         event(c,s.market,"recipes","inventory","start")
         try:
             # Always scan the official inventory; no undocumented incremental endpoint.
-            report=fetch(client,approved=True,locale=s.item_locale,request_budget=s.recipe_request_budget,interval=0.35,**({"observer":observe,"allow_partial":True} if fetch is capture else {}))
+            report=fetch(client,approved=True,locale=s.item_locale,request_budget=s.recipe_request_budget,interval=1/s.recipe_rps if fetch is capture else 0.35,**({"observer":observe,"allow_partial":True,"workers":s.recipe_workers} if fetch is capture else {}))
             with c.transaction():
+                plan["next_daily"]=min(plan["next_daily"],now()+timedelta(hours=s.recipe_refresh_hours))
                 publish(c,report,plan)
                 event(c,s.market,"recipes","publish","ok",reason="partial_inventory" if report.get("incomplete_professions") or report.get("unknown_mechanics") else "inventory_complete",count=len(report["records"]),elapsed_ms=max(0,int((now()-current).total_seconds()*1000)))
             return "ok"

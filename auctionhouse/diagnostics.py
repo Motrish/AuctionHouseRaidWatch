@@ -16,7 +16,7 @@ REASONS={"http_error","connection","invalid_json","response_limit","missing_sour
          "disabled","capture_rejected","upstream_error","inventory_complete","request_budget","metadata_refreshed",
          "profession_index_shape","profession_tiers_shape","category_shape","recipe_list_shape","identity_mismatch",
          "invalid_name","quantity_shape","reagent_shape","empty_inventory","pagination","missing_profession_inventory",
-         "recipe_mechanics_unknown","partial_inventory"}
+         "recipe_mechanics_unknown","partial_inventory","media_not_requested","media_identity","media_shape","media_ok","media_url_rejected","media_no_icon","media_404"}
 
 def fault(exc):
     if isinstance(exc,TransportError):

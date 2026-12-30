@@ -24,7 +24,7 @@ def safe_icon_url(value):
         return None
     try:
         url=urlsplit(value)
-        if url.scheme=="https" and url.netloc in MEDIA_HOSTS and not url.query and not url.fragment and re.fullmatch(r"/(?:[a-z]{2}/)?icons/(?:18|36|56|64|128)/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)",url.path):
+        if url.scheme=="https" and url.netloc in MEDIA_HOSTS and not url.query and not url.fragment and re.fullmatch(r"/(?:(?:forever-)?(?:eu|us|kr|tw)/)?icons/(?:18|36|56|64|128)/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)",url.path):
             return value
     except ValueError:
         pass

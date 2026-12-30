@@ -10,6 +10,8 @@ import hashlib
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 
 from .blizzard import Blizzard
 from .http import TransportError
@@ -81,7 +83,15 @@ def recipe_record(doc, ident, locale):
             reagents.append({"item_id": item_id,
                              "quantity": exact_quantity(row.get("quantity"), "reagent quantity")})
         reagents.sort(key=lambda r: r["item_id"])
-    return {
+    item_names={}
+    refs=[doc.get(k) for k in ("crafted_item","alliance_crafted_item","horde_crafted_item")]
+    refs.extend(row.get("reagent") for row in doc.get("reagents") or [] if isinstance(row,dict))
+    for ref in refs:
+        if isinstance(ref,dict) and type(ref.get("id")) is int:
+            try: label=name(ref.get("name"),locale)
+            except ValueError: label=None
+            if label: item_names[str(ref["id"])]=label
+    result = {
         "blizzard_recipe_id": ident,
         "spell_id": ref_id(doc["spell"], "spell") if doc.get("spell") is not None else None,
         "name": name(doc.get("name"), locale),
@@ -93,9 +103,11 @@ def recipe_record(doc, ident, locale):
                                 "crafted_item", "alliance_crafted_item", "horde_crafted_item",
                                 "crafted_quantity", "reagents"}),
     }
+    if item_names: result["item_names"]=item_names
+    return result
 
 
-def capture(client, *, approved=False, locale="en_GB", request_budget=5000, interval=0.25, observer=None, allow_partial=False):
+def capture(client, *, approved=False, locale="en_GB", request_budget=5000, interval=0.25, observer=None, allow_partial=False, workers=1):
     """Enumerate official index, profession, skill-tier, recipe GETs.
 
     Fail the entire capture on transport/identity/schema/budget failure; no
@@ -108,27 +120,37 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
     if client.s.region != "eu" or locale not in LOCALES:
         raise ValueError("Only EU Forever with en_GB or de_DE is supported")
     integer(request_budget, "request budget", maximum=MAX_REQUESTS)
-    if type(interval) not in (int, float) or not 0.25 <= interval <= 10:
-        raise ValueError("Request interval must be between 0.25 and 10 seconds")
+    if type(workers) is not int or not 1<=workers<=12:
+        raise ValueError("Invalid recipe worker count")
+    if type(interval) not in (int, float) or not (0.1 if allow_partial else 0.25) <= interval <= 10:
+        raise ValueError("Invalid request interval")
+    gate=Lock()
+    report_lock=Lock()
+    aborted=None
     requested = []
     last_phase="index"
     started = datetime.now(timezone.utc).isoformat()
 
     def get(path, ident=None):
-        nonlocal last_phase
-        if len(requested) >= request_budget:
-            raise ValueError("Request budget exhausted; no complete export")
-        if requested:
-            time.sleep(interval)
+        nonlocal last_phase,aborted
         phase=("index" if path.endswith("/profession/index") else "skill-tier" if "/skill-tier/" in path
                else "recipe" if "/recipe/" in path else "profession")
-        last_phase=phase
-        requested.append(path)
+        with gate:
+            if aborted: raise aborted
+            if len(requested) >= request_budget:
+                raise ValueError("Request budget exhausted; no complete export")
+            if requested: time.sleep(interval)
+            last_phase=phase
+            requested.append(path)
+            count=len(requested)
         try:
             doc, _ = client.get(path, namespace="static", locale=locale)
         except TransportError as exc:
+            with gate:
+                if not (allow_partial and phase=="recipe" and str(exc)=="Upstream HTTP 404"):
+                    aborted=exc
             if observer:
-                observer(phase,"error",exc,len(requested))
+                with report_lock: observer(phase,"error",exc,count)
             raise
         if not isinstance(doc, dict):
             raise ValueError("Expected API JSON object")
@@ -137,8 +159,8 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         links = doc.get("_links", {})
         if not isinstance(links, dict) or "next" in links or "next" in doc or "next_page" in doc:
             raise ValueError("Unverified paginated API response")
-        if observer and (phase=="index" or len(requested)%100==0):
-            observer(phase,"progress",None,len(requested))
+        if observer and (phase=="index" or count%100==0):
+            with report_lock: observer(phase,"progress",None,count)
         return doc
 
     try:
@@ -193,7 +215,7 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         records=[]
         if observer:
             observer("inventory","progress",None,len(memberships))
-        for rid in sorted(memberships):
+        def collect(rid):
             doc=None
             try:
                 doc=get(f"/data/wow/recipe/{rid}",rid)
@@ -215,11 +237,25 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
                         "name":label,"outputs":{},
                         "crafted_quantity":None,"reagents":None,"unmapped_fields":[],
                         "mechanics_issue":True}
-                unknown_mechanics.append(rid)
-                if observer and len(unknown_mechanics)<=5:
-                    observer("recipe","error",ValueError("Recipe mechanics unknown"),len(requested))
+                record["mechanics_issue"]=True
+            if allow_partial:
+                # Missing output is normal for some enchant/services; explicitly
+                # track incomplete economics without inventing fields.
+                missing=[field for field in ("name","crafted_quantity","reagents") if record[field] is None]
+                if not record["outputs"]: missing.append("outputs")
+                if missing: record["missing_fields"]=missing
             record["memberships"]=memberships[rid]
-            records.append(record)
+            return record
+        ids=sorted(memberships)
+        if workers==1:
+            records=[collect(rid) for rid in ids]
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for offset in range(0,len(ids),workers):
+                    records.extend(pool.map(collect,ids[offset:offset+workers]))
+        unknown_mechanics=[r["blizzard_recipe_id"] for r in records if r.get("mechanics_issue")]
+        if observer and unknown_mechanics:
+            observer("recipe","progress",ValueError("Recipe mechanics unknown"),len(unknown_mechanics))
         result={"schema_version":1,"source":SOURCE,"namespace":NAMESPACE,"locale":locale,
                 "started_at":started,"finished_at":datetime.now(timezone.utc).isoformat(),
                 "request_count":len(requested),"inventory_enumerated":True,"game_completeness_verified":False,

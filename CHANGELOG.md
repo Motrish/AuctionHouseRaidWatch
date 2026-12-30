@@ -1,3 +1,9 @@
+## 2.0.0rc4
+
+- Local-only browser assets and tooltips; durable cached icon bytes, bounded background fetches.
+- Faster configurable Blizzard import, parallel metadata/recipe batches and per-field coverage diagnostics.
+- Crafting opportunity ranking by exact direct material purchases, modeled proceeds and ROI.
+
 ## 2.0.0rc3 — Item metadata progress and resilient recipe indexing
 
 - Prioritize bounded direct Blizzard metadata refresh, reuse verified cached names, observe 429 retry delays, report coverage in System.

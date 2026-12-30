@@ -3,7 +3,7 @@ import re
 
 TASK_NAMES={"capture":"Auktionshaus-Abruf","market_ai":"KI-Marktanalyse","news":"Bluepost-Abruf",
             "event_classification":"KI-Bluepost-Klassifizierung","event_checks":"Ereignisanalysen",
-            "item_ai":"KI-Itemanalysen","market_metadata":"Vollständiger Itemkatalog (Blizzard)","item_names":"Deutsche Itemnamen","item_visuals":"Item-Icons & Tooltips","ai_probe":"KI-Verbindungstest"}
+            "item_ai":"KI-Itemanalysen","market_metadata":"Vollständiger Itemkatalog (Blizzard)","item_names":"Deutsche Itemnamen","item_visuals":"Item-Icons & Tooltips","ai_probe":"KI-Verbindungstest","local_assets":"Lokaler Icon-Cache"}
 EVENT_TYPES={"raid":"Raid","drop_rate":"Dropchance","recipe":"Rezeptänderung","class_balance":"Klassenbalance",
              "consumable":"Verbrauchsgut","content":"Content-Update","other":"Sonstiges"}
 STAGES={"announcement_before":"Vor Ankündigung","announcement_1h":"1 Std. nach Ankündigung",
