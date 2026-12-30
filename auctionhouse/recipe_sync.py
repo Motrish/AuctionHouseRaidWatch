@@ -127,7 +127,7 @@ def sync_once(s, client, *, fetch=capture):
         event(c,s.market,"recipes","inventory","start")
         try:
             # Always scan the official inventory; no undocumented incremental endpoint.
-            report=fetch(client,approved=True,locale=s.item_locale,request_budget=s.recipe_request_budget,interval=1/s.recipe_rps if fetch is capture else 0.35,**({"observer":observe,"allow_partial":True,"workers":s.recipe_workers} if fetch is capture else {}))
+            report=fetch(client,approved=True,locale=s.item_locale,request_budget=s.recipe_request_budget,interval=1/s.recipe_rps if fetch is capture else 0.35,**({"observer":observe,"allow_partial":True,"workers":s.recipe_workers,"fallback_budget":200} if fetch is capture else {}))
             with c.transaction():
                 plan["next_daily"]=min(plan["next_daily"],now()+timedelta(hours=s.recipe_refresh_hours))
                 publish(c,report,plan)

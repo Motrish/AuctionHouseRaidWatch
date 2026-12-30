@@ -107,7 +107,7 @@ def recipe_record(doc, ident, locale):
     return result
 
 
-def capture(client, *, approved=False, locale="en_GB", request_budget=5000, interval=0.25, observer=None, allow_partial=False, workers=1):
+def capture(client, *, approved=False, locale="en_GB", request_budget=5000, interval=0.25, observer=None, allow_partial=False, workers=1, fallback_budget=0):
     """Enumerate official index, profession, skill-tier, recipe GETs.
 
     Fail the entire capture on transport/identity/schema/budget failure; no
@@ -124,6 +124,8 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         raise ValueError("Invalid recipe worker count")
     if type(interval) not in (int, float) or not (0.1 if allow_partial else 0.25) <= interval <= 10:
         raise ValueError("Invalid request interval")
+    if type(fallback_budget) is not int or not 0<=fallback_budget<=500 or (fallback_budget and not allow_partial):
+        raise ValueError("Invalid secondary locale budget")
     gate=Lock()
     report_lock=Lock()
     aborted=None
@@ -131,7 +133,7 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
     last_phase="index"
     started = datetime.now(timezone.utc).isoformat()
 
-    def get(path, ident=None):
+    def get(path, ident=None, requested_locale=locale):
         nonlocal last_phase,aborted
         phase=("index" if path.endswith("/profession/index") else "skill-tier" if "/skill-tier/" in path
                else "recipe" if "/recipe/" in path else "profession")
@@ -144,7 +146,7 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
             requested.append(path)
             count=len(requested)
         try:
-            doc, _ = client.get(path, namespace="static", locale=locale)
+            doc, _ = client.get(path, namespace="static", locale=requested_locale)
         except TransportError as exc:
             with gate:
                 if not (allow_partial and phase=="recipe" and str(exc)=="Upstream HTTP 404"):
@@ -253,6 +255,46 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 for offset in range(0,len(ids),workers):
                     records.extend(pool.map(collect,ids[offset:offset+workers]))
+        # Retry a bounded set of incomplete exact API IDs in the second locale.
+        # Prioritize malformed/missing mechanics before name-only gaps, rotating
+        # the name candidates across runs so the same IDs do not starve others.
+        if fallback_budget:
+            alternate="en_GB" if locale=="de_DE" else "de_DE"
+            critical=[r for r in records if r.get("mechanics_issue")]
+            names_only=[r for r in records if not r.get("mechanics_issue") and not r["name"]]
+            if names_only:
+                offset=int(datetime.now(timezone.utc).timestamp()//21600)*fallback_budget%len(names_only)
+                names_only=names_only[offset:]+names_only[:offset]
+            candidates=(critical+names_only)[:min(fallback_budget,request_budget-len(requested))]
+            def repair(original):
+                rid=original["blizzard_recipe_id"]
+                try:
+                    other=recipe_record(get(f"/data/wow/recipe/{rid}",rid,alternate),rid,alternate)
+                except TransportError as exc:
+                    if str(exc)=="Upstream HTTP 404": return
+                    raise
+                except ValueError:
+                    return
+                # A locale change cannot alter an already verified recipe mechanic.
+                keys=("spell_id","outputs","crafted_quantity","reagents")
+                if any(original.get(k) is not None and original.get(k)!={} and other.get(k) is not None
+                       and other.get(k)!={} and original[k]!=other[k] for k in keys):
+                    return
+                if not original.get("name") and other.get("name"):
+                    original["name"]=other["name"]
+                    original["name_locale"]=alternate
+                if original.get("mechanics_issue") and other["outputs"] and other["crafted_quantity"] and other["reagents"] is not None:
+                    for k in keys:
+                        if original.get(k) is None or original.get(k)=={}: original[k]=other[k]
+                    original.pop("mechanics_issue",None)
+                # Do not store alternate language item names under the primary locale.
+                missing=[k for k in ("name","crafted_quantity","reagents") if original[k] is None]
+                if not original["outputs"]: missing.append("outputs")
+                if missing: original["missing_fields"]=missing
+                else: original.pop("missing_fields",None)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for offset in range(0,len(candidates),workers):
+                    list(pool.map(repair,candidates[offset:offset+workers]))
         unknown_mechanics=[r["blizzard_recipe_id"] for r in records if r.get("mechanics_issue")]
         if observer and unknown_mechanics:
             observer("recipe","progress",ValueError("Recipe mechanics unknown"),len(unknown_mechanics))

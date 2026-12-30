@@ -212,7 +212,21 @@ class Integration(unittest.TestCase):
             self.assertEqual(localized_catalog(c,s,subset)[13444]["icon_url"],forever_icon_url(13444))
             self.assertEqual(localized_catalog(c,s,subset)[13444]["icon_fallback_url"],icon)
         client=create_app(s).test_client()
-        self.assertIn(icon.encode(),client.get("/items?category=Potions&item=13444").data)
+        page=client.get("/items?category=Potions&item=13444")
+        self.assertNotIn(icon.encode(),page.data)
+        self.assertIn(b'/assets/items/13444',page.data)
+        from auctionhouse.local_assets import PLACEHOLDER
+        from hashlib import sha256
+        with connect(s) as c:
+            c.execute("INSERT INTO market_items(item_id) VALUES(13444) ON CONFLICT DO NOTHING")
+            c.execute("""INSERT INTO local_item_assets(item_id,source_url,body,mime,digest)
+                VALUES(13444,%s,%s,'image/png',%s) ON CONFLICT(item_id) DO UPDATE SET
+                body=excluded.body,mime=excluded.mime,digest=excluded.digest""",(icon,PLACEHOLDER,sha256(PLACEHOLDER).hexdigest()))
+        with patch("auctionhouse.local_assets.request",side_effect=AssertionError("HTTP route must never fetch")):
+            cached=client.get("/assets/items/13444")
+            self.assertEqual(cached.data,PLACEHOLDER)
+            self.assertEqual(cached.headers["Cache-Control"],"public, max-age=86400")
+            self.assertEqual(client.get("/assets/items/13444",headers={"If-None-Match":cached.headers["ETag"]}).status_code,304)
         self.assertIn(b"Testbeschreibung",client.get("/items/13444").data)
 
     def test_system_ai_configuration_error_is_explicit(self):

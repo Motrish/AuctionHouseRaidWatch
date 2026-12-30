@@ -27,6 +27,22 @@ class RC4Tests(unittest.TestCase):
         self.assertEqual(result["request_count"],6)
         self.assertEqual(result["records"][0]["blizzard_recipe_id"],345)
         self.assertIn("outputs",result["records"][1]["missing_fields"])
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_bounded_second_locale_repairs_exact_recipe_name(self,_):
+        client=Client()
+        client.docs["/data/wow/recipe/999999"]["name"]="Other"
+        initial=client.get
+        def get(path,*,namespace,locale):
+            doc,headers=initial(path,namespace=namespace,locale=locale)
+            if path.endswith("/recipe/345"):
+                doc["name"]=None if locale=="de_DE" else "Verified English"
+            return doc,headers
+        client.get=get
+        report=capture(client,approved=True,locale="de_DE",allow_partial=True,workers=2,
+                       fallback_budget=1,interval=0.15)
+        self.assertEqual(report["request_count"],7)
+        self.assertEqual(report["records"][0]["name"],"Verified English")
+        self.assertEqual(report["records"][0]["name_locale"],"en_GB")
     def test_profit_net_yield_fee_and_unknown(self):
         r={"outputs":{"crafted_item":1},"crafted_quantity":{"minimum":2,"maximum":4},
            "reagents":[{"item_id":2,"quantity":3}]}
