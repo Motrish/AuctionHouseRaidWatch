@@ -205,7 +205,7 @@ def run():
                     if s.full_market_enabled and s.blizzard_id and s.blizzard_secret:
                         supervised(s,"capture",s.poll_minutes,lambda:capture_runtime(s,blizzard,catalog),force=first_full_attempt)
                         first_full_attempt=False
-                        supervised(s,"market_metadata",2,lambda:refresh_market_metadata(s,blizzard))
+                        supervised(s,"market_metadata",1,lambda:refresh_market_metadata(s,blizzard))
                     else:
                         supervised(s,"capture",s.poll_minutes,lambda:capture(s,blizzard,catalog))
                     supervised(s,"market_ai",s.ai_minutes,lambda:report(s,catalog))

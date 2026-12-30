@@ -127,3 +127,18 @@ class BlizzardCaptureTests(unittest.TestCase):
         self.assertEqual(result["records"][0]["crafted_quantity"]["minimum"],2)
         self.assertIsNone(result["records"][0]["memberships"][0]["skill_tier_id"])
         self.assertIsNone(result["records"][1]["reagents"])
+
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_partial_indexed_404_stays_unknown_and_budget_counts_attempt(self,_):
+        c=Client()
+        c.docs["/data/wow/recipe/345"]=TransportError("Upstream HTTP 404")
+        result=capture(c,approved=True,allow_partial=True)
+        self.assertEqual(result["request_count"],6)
+        self.assertEqual(result["unknown_mechanics"],[345])
+        self.assertTrue(result["records"][0]["mechanics_issue"])
+        self.assertIsNone(result["records"][0]["reagents"])
+        self.assertEqual(result["records"][0]["outputs"],{})
+        self.assertEqual(len(result["records"]),2)
+        c.docs["/data/wow/recipe/345"]=TransportError("Upstream HTTP 429",retry_after=60)
+        with self.assertRaises(TransportError):
+            capture(c,approved=True,allow_partial=True)

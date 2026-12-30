@@ -443,7 +443,11 @@ def create_app(settings=None):
             recipe_job=state(c)
             direct_run=c.execute("SELECT recipe_count,captured_at FROM blizzard_recipe_runs WHERE id=%s",(recipe_job["run_id"],)).fetchone() if isinstance(recipe_job,dict) and recipe_job.get("run_id") else None
             diagnostics=recent(c,s.market)
-        return render_template("system.html",tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
+            metadata_counts=c.execute("""SELECT count(*) AS total,count(*) FILTER (WHERE name_de IS NOT NULL) AS de,
+              count(*) FILTER (WHERE name_en IS NOT NULL) AS en,count(*) FILTER (WHERE icon_url IS NOT NULL) AS icons,
+              count(*) FILTER (WHERE last_attempt IS NULL) AS pending,count(*) FILTER (WHERE status='missing') AS missing
+              FROM market_items""").fetchone()
+        return render_template("system.html",metadata_counts=metadata_counts,tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
             last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
             item_locale=s.item_locale,visual_count=visual_count,full=full,market_job=market_job,recipe_job=recipe_job,direct_run=direct_run,diagnostics=diagnostics,full_enabled=s.full_market_enabled,recipe_enabled=s.recipes_enabled,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))

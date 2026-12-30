@@ -1,3 +1,12 @@
+## 2.0.0rc3 — Item metadata progress and resilient recipe indexing
+
+- Prioritize bounded direct Blizzard metadata refresh, reuse verified cached names, observe 429 retry delays, report coverage in System.
+- Show discovered recipe inventory size and keep index-listed missing recipe details explicitly unknown; prior validated mechanics remain protected.
+
+## 2.0.0rc2 — Direct import diagnostics
+
+- Bounded operational log on /system and /system/diagnostics; more tolerant explicit recipe inventory shapes.
+
 ## 2.0.0rc1 — Full market and direct Blizzard professions
 
 - Wire validated full-market collector, complete item/variant storage, paginated market and item pages, direct metadata queue.
