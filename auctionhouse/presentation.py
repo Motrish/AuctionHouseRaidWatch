@@ -43,3 +43,27 @@ def display_task(row,ai_enabled):
     return {**row,"label":TASK_NAMES.get(row["name"],row["name"]),"detail":detail,
             "display_status":"Deaktiviert" if disabled else "OK" if row["status"]=="ok" else "Fehler",
             "display_class":"insufficient" if disabled else "normal" if row["status"]=="ok" else "wait"}
+
+# Only recognized, locally recorded Blizzard quality labels affect the color.
+# Keep the raw localized label available for the visible tooltip metadata.
+QUALITY_CLASSES = {
+    "poor": "poor", "schlecht": "poor", "minderwertig": "poor",
+    "common": "common", "verbreitet": "common", "gewöhnlich": "common",
+    "uncommon": "uncommon", "ungewöhnlich": "uncommon",
+    "rare": "rare", "selten": "rare", "rar": "rare",
+    "epic": "epic", "episch": "epic",
+    "legendary": "legendary", "legendär": "legendary",
+    "artifact": "artifact", "artefakt": "artifact",
+    "heirloom": "heirloom", "erbstück": "heirloom",
+}
+
+def quality_class(value):
+    return "quality-" + QUALITY_CLASSES.get(value.strip().casefold() if isinstance(value, str) else "", "unknown")
+
+def item_quality(row):
+    """Use a recognized preview or catalog quality, not an invented default."""
+    tooltip = row.get("tooltip") or {}
+    preview = tooltip.get("quality") if isinstance(tooltip, dict) else None
+    catalog = row.get("quality")
+    return next((value for value in (preview, catalog)
+                 if quality_class(value) != "quality-unknown"), None)

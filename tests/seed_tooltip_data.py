@@ -21,7 +21,7 @@ with connect(s) as c:
     publish(c,report,plan_discovery(now()))
     for ident,label in ((13444,"Erheblicher Manatrank"),(13463,"Traumblatt")):
         c.execute("UPDATE market_items SET name_de=%s,category='Material',quality='Rare',tooltip=%s WHERE item_id=%s",
-                  (label,Jsonb({"lines":[f"Lokale Beschreibung {ident}"]}),ident))
+                  (label,Jsonb({"lines":[f"Lokale Beschreibung {ident}"],**({"quality":"Ungewöhnlich"} if ident==13463 else {})}),ident))
 
     from auctionhouse.local_assets import PLACEHOLDER
     from hashlib import sha256

@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "macros.html" import item_link,freshness with context %}
+{% extends "base.html" %}{% from "macros.html" import item_link,item_name,freshness with context %}
 {% block title %}Rezepte &amp; Berufe · AuctionHouse{% endblock %}
 {% block body %}
 <div class="heading"><h1>Rezepte &amp; Berufe</h1><p class="muted">Herstellbare Gegenstände und verfügbare Materialinformationen</p></div>
@@ -9,5 +9,5 @@
 {% for profession,count in counts.items()|sort %}<a class="filter-tile {{'active' if selected==profession else ''}}" href="{{url_for('professions',profession=profession,q=q)}}" {% if selected==profession %}aria-current="true"{% endif %}>{{labels.get(profession,profession)}} ({{count}})</a>{% endfor %}</div>
 <form class="filters profession-search" method="get" action="{{url_for('professions')}}"><label>Rezeptsuche<input type="search" name="q" maxlength="100" value="{{q}}" placeholder="Rezept, Produkt oder Zauber-ID"></label>{% if selected %}<input type="hidden" name="profession" value="{{selected}}">{% endif %}<button type="submit">Filtern</button><a href="{{url_for('professions')}}">Zurücksetzen</a></form></section>
 <section class="panel"><div class="section-head"><h2>Vorhandene Rezepte</h2><small>{{recipes|length}} Treffer</small></div><div class="table-wrap" role="region" aria-label="Rezeptliste" tabindex="0"><table><thead><tr><th>Rezept</th><th>Beruf</th><th>Fertigkeit</th><th>Ergebnis</th><th>Ausbeute</th></tr></thead><tbody>
-{% for recipe,row in recipes %}<tr><td>{{recipe.name_de if row.name_locale=='de_DE' else recipe.name}}<small>Zauber #{{recipe.spell_id}}</small></td><td>{{labels.get(recipe.profession,recipe.profession)}}</td><td>{{recipe.skill if recipe.skill is not none else '—'}}</td><td>{{item_link(row)}}</td><td>{{recipe.yield}}×</td></tr>{% else %}<tr><td colspan="5">Keine passenden Rezepte aus Blizzard verfügbar.</td></tr>{% endfor %}</tbody></table></div></section>
+{% for recipe,row in recipes %}<tr><td>{{item_name(row,recipe.name_de if row.name_locale=='de_DE' else recipe.name)}}<small>Zauber #{{recipe.spell_id}}</small></td><td>{{labels.get(recipe.profession,recipe.profession)}}</td><td>{{recipe.skill if recipe.skill is not none else '—'}}</td><td>{{item_link(row)}}</td><td>{{recipe.yield}}×</td></tr>{% else %}<tr><td colspan="5">Keine passenden Rezepte aus Blizzard verfügbar.</td></tr>{% endfor %}</tbody></table></div></section>
 {% endblock %}

@@ -10,6 +10,7 @@ from .http import TransportError, request
 from .item_visuals import localized_text, safe_icon_url
 from .local_assets import icon_path, image_type, MAX_BYTES
 from .diagnostics import fault, event
+from .presentation import item_quality
 
 # Exact user-supplied examples are presentation references, not API mechanics.
 ENCHANT_NAMES={"Armschiene - Überragende Willenskraft","Enchant Bracer - Superior Spirit"}
@@ -166,7 +167,7 @@ def referenced_ids(definition):
     return out
 
 
-def card(rid,d,names,visual=None,learning_override=None):
+def card(rid,d,names,visual=None,learning_override=None,*,prefer_output_quality=False):
     """Recipe click target is independent from item/spell ID space."""
     info=recipe_source(d); learning=info["learning_item"] or learning_override
     output=(d.get("outputs") or {}).get("alliance_crafted_item") or (d.get("outputs") or {}).get("crafted_item")
@@ -209,4 +210,16 @@ def card(rid,d,names,visual=None,learning_override=None):
     else:
         icon="/static/recipe-enchant.png" if any(m.get("profession_id")==333 for m in d.get("memberships",[])) else "/static/recipe-generic.png"
         lines.append("Symbol: Platzhalter (Original nicht verfügbar)")
-    return {"kind":"recipe","id":rid,"name":label,"category":"Rezept","quality":None,"icon":icon,"lines":lines[:64],"learning_item":learning}
+    # Spell recipes have no intrinsic item rarity. Color a recipe by its
+    # documented learning item, or by the crafted item where appropriate.
+    candidates=[(learning,"Rezeptgegenstand"),(output,"Ergebnisitem")]
+    if prefer_output_quality:
+        candidates.reverse()
+    quality,quality_source=None,None
+    for ident,source in candidates:
+        quality=item_quality(names.get(ident,{}))
+        if quality:
+            quality_source=source
+            break
+    return {"kind":"recipe","id":rid,"name":label,"category":"Rezept","quality":quality,
+            "quality_source":quality_source,"icon":icon,"lines":lines[:64],"learning_item":learning}

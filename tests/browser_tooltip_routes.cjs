@@ -11,6 +11,13 @@ const assert=require('node:assert/strict');
       return r.continue();
     });
     const tooltip=page.locator('#item-tooltip');
+    async function checkColor(target,expected){
+      const label=target.locator('.quality-name');
+      const heading=tooltip.locator('.tooltip-heading strong');
+      assert.ok((await label.getAttribute('class')).split(' ').includes('quality-'+expected));
+      assert.ok((await heading.getAttribute('class')).split(' ').includes('quality-'+expected));
+      assert.equal(await label.evaluate(e=>getComputedStyle(e).color),await heading.evaluate(e=>getComputedStyle(e).color));
+    }
     async function check(selector,id,focus=false){
       const target=page.locator(selector).first();
       await target.waitFor({state:'visible'});
@@ -19,6 +26,7 @@ const assert=require('node:assert/strict');
       assert.match(await tooltip.innerText(),new RegExp('Item #'+id));
       assert.match(await tooltip.innerText(),new RegExp('Lokale Beschreibung '+id));
       assert.equal(await tooltip.locator('img').getAttribute('src'),'/assets/items/'+id);
+      await checkColor(target,id===13463?'uncommon':'rare');
       await page.keyboard.press('Escape');
       await tooltip.waitFor({state:'hidden'});
     }
@@ -29,12 +37,23 @@ const assert=require('node:assert/strict');
       assert.ok(text.includes('Rezept #'+id),text);
       assert.ok(text.includes(phrase),text);
       assert.equal(await tooltip.locator('img').getAttribute('src'),expectedIcon);
+      await checkColor(target,id===98765?'rare':'unknown');
+      if(id===98765)assert.ok(text.includes('Ergebnisitem: Rare'),text);
       await page.keyboard.press('Escape');
     }
     await page.goto(base+'/crafting?status=all');
-    await check('a.item-link[href="/items/13444"]',13444);
+    // The full recipe tooltip, not a second output-item link, is the one
+    // interactive name and icon in the crafting table.
+    const craftLink=page.locator('a.recipe-link[href*="/recipes/98765"]');
+    const craftCell=craftLink.locator('..');
+    assert.equal(await craftCell.locator('[data-item-tooltip]').count(),1);
+    assert.equal(await craftCell.locator('.wow-icon').count(),1);
+    assert.equal(await craftCell.locator('a[href="/items/13444"]').count(),0);
     await recipeCheck('a.recipe-link[href*="/recipes/98765"]',98765,'Reagenzien:','/assets/items/13444');
     await recipeCheck('a.recipe-link[href*="/recipes/98766"]',98766,'+9 Willenskraft','/assets/recipes/98766');
+    await page.locator('#theme').click();
+    await recipeCheck('a.recipe-link[href*="/recipes/98765"]',98765,'Reagenzien:','/assets/items/13444');
+    await page.locator('#theme').click();
     await page.goto(base+'/professions');
     await check('a.item-link[href="/items/13444"]',13444,true);
     await recipeCheck('a.recipe-link[href="/recipes/98765"]',98765,'Reagenzien:','/assets/items/13444');
@@ -42,6 +61,8 @@ const assert=require('node:assert/strict');
     await page.goto(base+'/recipes/98765');
     await check('a.item-link[href="/items/13463"]',13463);
     await recipeCheck('h1[data-item-tooltip]',98765,'Reagenzien:','/assets/items/13444');
+    await page.goto(base+'/items/13444');
+    await check('h1[data-item-tooltip]',13444,true);
     await page.goto(base+'/items/13463#reagent-for');
     await check('#reagent-for a.item-link[href="/items/13444"]',13444);
     await recipeCheck('#reagent-for a.recipe-link[href="/recipes/98766"]',98766,'+9 Willenskraft','/assets/recipes/98766');

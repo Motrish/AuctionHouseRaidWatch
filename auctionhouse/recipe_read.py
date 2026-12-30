@@ -100,7 +100,7 @@ def calculation_item_ids(result):
         pending.extend(node.get("children") or [])
     return ids
 
-def recipe_cards(c,rows,shot=None,run_id=None):
+def recipe_cards(c,rows,shot=None,run_id=None,*,prefer_output_quality=False):
     """Batch all recipe display references and cached visual info, no HTTP I/O."""
     if not rows:
         return {},{}
@@ -125,4 +125,4 @@ def recipe_cards(c,rows,shot=None,run_id=None):
     rids=[r["recipe_id"] for r in rows]
     cached={r["recipe_id"]:r for r in c.execute("""SELECT recipe_id,spell_id,lines,(body IS NOT NULL) AS cached
         FROM blizzard_recipe_visuals WHERE recipe_id=ANY(%s)""",(rids,)).fetchall()}
-    return {r["recipe_id"]:card(r["recipe_id"],r["definition"],lookup,cached.get(r["recipe_id"]),inferred.get(product(r["definition"]))) for r in rows},lookup
+    return {r["recipe_id"]:card(r["recipe_id"],r["definition"],lookup,cached.get(r["recipe_id"]),inferred.get(product(r["definition"])),prefer_output_quality=prefer_output_quality) for r in rows},lookup

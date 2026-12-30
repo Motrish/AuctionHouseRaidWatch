@@ -1,3 +1,7 @@
+## 2.0.0rc9
+
+- One compact, clickable recipe row in Crafting & Gewinn, retaining the recipe tooltip and using the product rarity when confirmed. Shared item/recipe quality colors in both themes across local tooltips, list/detail pages, material trees and watchlist. Unknown qualities stay neutral; no data import or calculation changes.
+
 ## 2.0.0rc8
 
 - Separate recipe/spell tooltip identities on every recipe surface, including non-item enchants; bounded background media cache, learning-item and output icon fallbacks. Rich localized item tooltip fields from Blizzard, one-time versioned metadata backfill, exact operator-provided visual examples marked separately. Missing upstream fields and generic symbols remain explicit. No direct browser cross-site resources or imported third-party recipe economics.

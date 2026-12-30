@@ -56,7 +56,19 @@
 .recipe-variant{margin:12px 0;padding-top:12px;border-top:1px solid var(--line)}
 .recipe-variant h3{margin:0}
 
-/* Game-like color hierarchy; no remote styles or fonts. */
-.tooltip-heading .quality-common{color:#f5f5f5}.tooltip-heading .quality-poor{color:#aaa}.tooltip-heading .quality-uncommon{color:#1eff00}.tooltip-heading .quality-rare{color:#409eff}.tooltip-heading .quality-epic{color:#c47aff}.tooltip-heading .quality-legendary{color:#ff9933}.tooltip-effect{color:#67d96d}.item-tooltip{max-width:min(420px,calc(100vw - 20px));font-size:13px;overflow:auto;scrollbar-width:thin}.item-tooltip p{margin:4px 0}.tooltip-heading{margin-bottom:5px}
+/* One quality palette for names, links, headings and local tooltips.
+   Light theme uses darker variants to retain contrast on pale surfaces. */
+:root{--quality-poor:#aaa;--quality-common:#f5f5f5;--quality-uncommon:#1eff00;--quality-rare:#409eff;--quality-epic:#c47aff;--quality-legendary:#ff9933;--quality-artifact:#e6cc80;--quality-heirloom:#7fe3ff}
+:root[data-theme=light]{--quality-poor:#646b73;--quality-common:#151923;--quality-uncommon:#237200;--quality-rare:#005bbb;--quality-epic:#792bb2;--quality-legendary:#a84b00;--quality-artifact:#806000;--quality-heirloom:#006b80}
+.quality-name.quality-poor{color:var(--quality-poor)}
+.quality-name.quality-common{color:var(--quality-common)}
+.quality-name.quality-uncommon{color:var(--quality-uncommon)}
+.quality-name.quality-rare{color:var(--quality-rare)}
+.quality-name.quality-epic{color:var(--quality-epic)}
+.quality-name.quality-legendary{color:var(--quality-legendary)}
+.quality-name.quality-artifact{color:var(--quality-artifact)}
+.quality-name.quality-heirloom{color:var(--quality-heirloom)}
+.quality-name.quality-unknown{color:var(--text)}
+.tooltip-effect{color:#67d96d}.item-tooltip{max-width:min(420px,calc(100vw - 20px));font-size:13px;overflow:auto;scrollbar-width:thin}.item-tooltip p{margin:4px 0}.tooltip-heading{margin-bottom:5px}
 
 .item-tooltip{pointer-events:auto}

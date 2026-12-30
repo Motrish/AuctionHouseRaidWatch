@@ -77,6 +77,10 @@ function localItemIcon(id){
   const img=document.createElement("img");img.src="/assets/items/"+id;img.alt="";img.width=56;img.height=56;img.decoding="async";img.referrerPolicy="no-referrer";
   prepareIcon(img);icon.append(img);return icon;
 }
+function applyQuality(node,quality){
+  const valid=/^quality-(?:poor|common|uncommon|rare|epic|legendary|artifact|heirloom)$/;
+  node.classList.add("quality-name",valid.test(quality||"")?quality:"quality-unknown");
+}
 function showTooltip(target){
   let data;try{data=JSON.parse(target.dataset.itemTooltip);}catch{return;}
   cancelHide();
@@ -84,9 +88,9 @@ function showTooltip(target){
   hideTooltip();tooltipTarget=target;tooltip.replaceChildren();
   const fallback=document.createElement("div");fallback.className="local-tooltip-content";tooltip.append(fallback);
   const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true)||localItemIcon(data.id);icon.querySelectorAll("img").forEach(prepareIcon);heading.append(icon);
-  const name=document.createElement("strong");name.textContent=data.name;const quality=String(data.quality||"").toLowerCase();const rarity={"verbreitet":"common","gewöhnlich":"common","common":"common","ungewöhnlich":"uncommon","uncommon":"uncommon","selten":"rare","rar":"rare","rare":"rare","episch":"epic","epic":"epic","legendär":"legendary","legendary":"legendary","schlecht":"poor","poor":"poor"}[quality];if(rarity)name.classList.add("quality-"+rarity);heading.append(name);fallback.append(heading);
+  const name=document.createElement("strong");name.textContent=data.name;applyQuality(name,data.quality_class);heading.append(name);fallback.append(heading);
   const add=(value,cls)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;(cls==="tooltip-price"?tooltip:fallback).append(p);};
-  add([data.quality,data.category,(data.kind==="recipe"?"Rezept #":"Item #")+data.id].filter(Boolean).join(" · "),"tooltip-meta");
+  add([data.quality_source&&data.quality?data.quality_source+": "+data.quality:data.quality,data.category,(data.kind==="recipe"?"Rezept #":"Item #")+data.id].filter(Boolean).join(" · "),"tooltip-meta");
   if(Array.isArray(data.lines)&&data.lines.length)data.lines.forEach(line=>add(line,/^(?:\+|Benutzen:|Anlegen:|Use:|Equip:)/i.test(line)?"tooltip-effect":undefined));else add("Keine Spielbeschreibung verfügbar.","tooltip-meta");
   if(data.price&&data.price!=="—")add("Marktpreis: "+data.price,"tooltip-price");
   target.setAttribute("aria-describedby",tooltip.id);tooltip.hidden=false;positionTooltip();
@@ -154,8 +158,8 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
       const data=byId.get(row.id);
       const itemName=data?.name_de||data?.name_en||row.name||"Item #"+row.id;
       link.className="item-link";
-      link.dataset.itemTooltip=JSON.stringify({id:row.id,name:itemName,category:data?.category||"",quality:data?.tooltip?.quality||data?.quality||null,lines:data?.tooltip?.lines||[],price:money(data?.market)});
-      const label=document.createElement("span");label.textContent=itemName+(row.variant?" · Variante":"");link.append(localItemIcon(row.id),label);first.append(link);
+      link.dataset.itemTooltip=JSON.stringify({id:row.id,name:itemName,category:data?.category||"",quality:data?.display_quality||null,quality_class:data?.quality_class,lines:data?.tooltip?.lines||[],price:money(data?.market)});
+      const label=document.createElement("span");label.textContent=itemName+(row.variant?" · Variante":"");applyQuality(label,data?.quality_class);link.append(localItemIcon(row.id),label);first.append(link);
       const variant=row.variant?data?.variants?.find(v=>v.variant_key===row.variant):null;
       const price=row.variant?variant?.minimum_unit_price:data?.minimum;
       const units=row.variant?variant?.buyable_units:data?.units;
