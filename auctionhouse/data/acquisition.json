@@ -3,18 +3,58 @@
   "checked": "2026-12-30",
   "items": {
     "20725": [
-      {"kind": "Entzaubern", "detail": "Durch Entzaubern von Ausrüstung erhältlich."}
+      {
+        "kind": "Entzaubern",
+        "detail": "Durch Entzaubern von Ausrüstung erhältlich."
+      }
     ],
     "251469": [
-      {"kind": "Händler", "detail": "Meilosh, Teufelswald (Holzschlundfeste). Schmiedekunst 300, Ruf Respektvoll erforderlich."}
+      {
+        "kind": "Händler",
+        "detail": "Meilosh, Teufelswald (Holzschlundfeste). Schmiedekunst 300, Ruf Respektvoll erforderlich."
+      }
     ],
     "13501": [
-      {"kind": "Drop", "detail": "Dunkelmeister Gandling; Alchemie 295 zum Erlernen erforderlich."},
-      {"kind": "Händler", "detail": "Wowhead führt auch Händler als Quelle; Einzelheiten auf der Rezeptseite prüfen."}
+      {
+        "kind": "Drop",
+        "detail": "Dunkelmeister Gandling; Alchemie 295 zum Erlernen erforderlich."
+      },
+      {
+        "kind": "Händler",
+        "detail": "Wowhead führt auch Händler als Quelle; Einzelheiten auf der Rezeptseite prüfen."
+      }
+    ],
+    "16054": [
+      {
+        "kind": "Drop",
+        "detail": "Kobaltblaue Magiewirkerin; vom Betreiber als Beispiel angegeben."
+      }
     ]
   },
   "recipes": {
-    "1252366": {"output_id": 250617, "names": ["Sturmschnitzer", "Stormcarver"], "learning_item_id": 251469},
-    "17580": {"output_id": 13444, "names": ["Erheblicher Manatrank", "Major Mana Potion"], "learning_item_id": 13501}
+    "1252366": {
+      "output_id": 250617,
+      "names": [
+        "Sturmschnitzer",
+        "Stormcarver"
+      ],
+      "learning_item_id": 251469
+    },
+    "17580": {
+      "output_id": 13444,
+      "names": [
+        "Erheblicher Manatrank",
+        "Major Mana Potion"
+      ],
+      "learning_item_id": 13501
+    },
+    "19830": {
+      "output_id": 16022,
+      "names": [
+        "Arkanitdrachling",
+        "Arcanite Dragonling"
+      ],
+      "learning_item_id": 16054
+    }
   }
 }

@@ -11,6 +11,7 @@ from .config import load
 from .item_visuals import forever_icon_url,representative_rows
 from .local_assets import icon_path,PLACEHOLDER
 from .acquisition import wowhead_item,item_sources,recipe_source
+from .recipe_visuals import example_item_lines,example_item_name
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
 from .news import related_news
@@ -22,7 +23,7 @@ def create_app(settings=None):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        icon_path=icon_path,wowhead_item=wowhead_item,item_sources=item_sources,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        icon_path=icon_path,example_item_lines=example_item_lines,example_item_name=example_item_name,wowhead_item=wowhead_item,item_sources=item_sources,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     def operator_authenticated():
         # Authentication is independent of request Origin and proxy headers.
@@ -60,7 +61,7 @@ def create_app(settings=None):
         response.headers["X-Frame-Options"]="DENY"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["Referrer-Policy"]="no-referrer"
-        if not request.path.startswith("/static/") and request.endpoint!="local_icon":
+        if not request.path.startswith("/static/") and request.endpoint not in {"local_icon","local_recipe_icon"}:
             response.headers["Cache-Control"]="no-store"
         return response
 
@@ -104,6 +105,19 @@ def create_app(settings=None):
             row=c.execute("SELECT body,mime,digest FROM local_item_assets WHERE item_id=%s AND body IS NOT NULL",(item_id,)).fetchone()
         if not isinstance(row,dict):
             return Response(PLACEHOLDER,mimetype="image/png",headers={"Cache-Control":"public, max-age=60"})
+        response=Response(bytes(row["body"]),mimetype=row["mime"])
+        response.set_etag(row["digest"])
+        response.headers["Cache-Control"]="public, max-age=86400"
+        return response.make_conditional(request)
+
+    @app.get("/assets/recipes/<int:recipe_id>")
+    def local_recipe_icon(recipe_id):
+        if not 0<recipe_id<=2147483647:
+            abort(404)
+        with connect(s) as c:
+            row=c.execute("SELECT body,mime,digest FROM blizzard_recipe_visuals WHERE recipe_id=%s AND body IS NOT NULL",(recipe_id,)).fetchone()
+        if not isinstance(row,dict):
+            return app.send_static_file("recipe-generic.png")
         response=Response(bytes(row["body"]),mimetype=row["mime"])
         response.set_etag(row["digest"])
         response.headers["Cache-Control"]="public, max-age=86400"
@@ -175,11 +189,11 @@ def create_app(settings=None):
                 state,run=recipe_read.current(c)
                 shot=market_read.snapshot(c,s)
                 rows,total,page,prof,status,sort=opportunities(c,run,shot,request.args,fee)
-                names=recipe_read.names(c,{r["product"] for r in rows if r["product"]},shot)
+                cards,names=recipe_read.recipe_cards(c,rows,shot,run["id"] if run else None)
         except (ValueError,TypeError):
             abort(400)
         return render_template("crafting.html",run=run,shot=shot,fresh=market_read.fresh(shot),rows=rows,total=total,
-            page=page,pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,status=status,sort=sort,fee=fee,names=names)
+            page=page,pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,status=status,sort=sort,fee=fee,names=names,cards=cards)
 
     @app.get("/professions")
     def professions():
@@ -191,7 +205,7 @@ def create_app(settings=None):
                   unnest(r.profession_ids) p WHERE run_id=%s GROUP BY p""",(run["id"],)).fetchall()
                 ids={i for r in records for i in [r["product"],*(m["item_id"] for m in r["definition"].get("reagents") or [])] if i}
                 full=market_read.snapshot(c,s)
-                names=recipe_read.names(c,ids,full)
+                cards,names=recipe_read.recipe_cards(c,records,full,run["id"])
                 prices={}
                 if full:
                     prices={r["item_id"]:r for r in c.execute("SELECT item_id,minimum,units FROM full_market_item_history WHERE observation_id=%s AND item_id=ANY(%s)",(full["id"],list(ids))).fetchall()}
@@ -199,7 +213,7 @@ def create_app(settings=None):
                     reagents=r["definition"].get("reagents")
                     r["minimum_product"]=prices.get(r["product"],{}).get("minimum")
                     r["material_floor"]=sum(prices[m["item_id"]]["minimum"]*m["quantity"] for m in reagents) if reagents and all(prices.get(m["item_id"],{}).get("minimum") is not None and prices[m["item_id"]]["units"]>=m["quantity"] for m in reagents) else None
-                return render_template("recipes_full.html",state=state,run=run,records=records,total=total,page=page,names=names,market_fresh=market_read.fresh(full),
+                return render_template("recipes_full.html",state=state,run=run,records=records,total=total,page=page,names=names,cards=cards,market_fresh=market_read.fresh(full),
                   pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,counts={r["profession_id"]:r["n"] for r in counts})
         # No archived third-party recipes in the active item catalog.
         # Direct Blizzard publication requires verified live inventory.
@@ -362,7 +376,7 @@ def create_app(settings=None):
                      FROM full_market_variant_history WHERE observation_id=%s AND item_id=ANY(%s) ORDER BY item_id,variant_key LIMIT 3000""",(full["id"],ids)).fetchall():
                     v["buyable_units"]=int(v["buyable_units"])
                     variants.setdefault(v["item_id"],[]).append(v)
-            return jsonify(items=[{**r,"units":int(r["units"] or 0),"variants":variants.get(r["item_id"],[])} for r in rows],
+            return jsonify(items=[{**r,"tooltip":{**(r["tooltip"] or {}),"lines":example_item_lines(r["item_id"],(r["tooltip"] or {}).get("lines",[]))},"units":int(r["units"] or 0),"variants":variants.get(r["item_id"],[])} for r in rows],
                 snapshot_id=full["id"] if full else None,fresh=market_read.fresh(full))
 
     @app.get("/watchlist")
@@ -402,13 +416,14 @@ def create_app(settings=None):
             result=calculate(c,full,row["definition"],run["id"],quantity,mode,fee,basis)
             ids=set(row["item_ids"])
             ids.update(recipe_read.calculation_item_ids(result))
-            names=recipe_read.names(c,ids,full)
+            cards,visual_names=recipe_read.recipe_cards(c,[row],full,run["id"])
+            names=recipe_read.names(c,ids|set(visual_names),full)
             revisions=c.execute("""SELECT r.run_id,b.captured_at,r.digest FROM blizzard_recipe_records r
                 JOIN blizzard_recipe_runs b ON b.id=r.run_id WHERE r.recipe_id=%s ORDER BY b.captured_at DESC LIMIT 20""",(recipe_id,)).fetchall()
             if request.path.startswith("/api/"):
                 return jsonify(recipe=row["definition"],calculation=result,items=names,revision_history=revisions)
             return render_template("recipe_detail.html",row=row,run=run,shot=full,fresh=market_read.fresh(full),
-                result=result,names=names,quantity=quantity,fee=fee,mode=mode,basis=basis,revisions=revisions,acquisition=recipe_source(row["definition"]))
+                result=result,names=names,quantity=quantity,fee=fee,mode=mode,basis=basis,revisions=revisions,acquisition=recipe_source(row["definition"]),card=cards[recipe_id])
 
     @app.get("/news")
     def news():
@@ -464,11 +479,15 @@ def create_app(settings=None):
               count(*) FILTER (WHERE definition->'reagents'='null'::jsonb) AS no_reagents
               FROM blizzard_recipe_records WHERE run_id=%s""",(recipe_job["run_id"] if recipe_job else None,)).fetchone()
             local_assets=c.execute("SELECT count(*) AS n FROM local_item_assets WHERE body IS NOT NULL").fetchone()["n"]
+            recipe_visual_coverage=c.execute("""SELECT count(v.recipe_id) AS checked,count(*) FILTER (WHERE v.body IS NOT NULL) AS icons,
+              count(*) FILTER (WHERE v.lines<>'[]'::jsonb) AS descriptions
+              FROM blizzard_recipe_records r LEFT JOIN blizzard_recipe_visuals v USING(recipe_id)
+              WHERE r.run_id=%s""",(recipe_job["run_id"] if recipe_job else None,)).fetchone()
             metadata_counts=c.execute("""SELECT count(*) AS total,count(*) FILTER (WHERE name_de IS NOT NULL) AS de,
               count(*) FILTER (WHERE name_en IS NOT NULL) AS en,count(*) FILTER (WHERE icon_url IS NOT NULL) AS icons,
-              count(*) FILTER (WHERE last_attempt IS NULL) AS pending,count(*) FILTER (WHERE status='missing') AS missing
+              count(*) FILTER (WHERE tooltip->>'version'='2') AS rich_tooltips,count(*) FILTER (WHERE last_attempt IS NULL) AS pending,count(*) FILTER (WHERE status='missing') AS missing
               FROM market_items""").fetchone()
-        return render_template("system.html",local_assets=local_assets,settings=s,recipe_coverage=recipe_coverage,metadata_counts=metadata_counts,tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
+        return render_template("system.html",local_assets=local_assets,recipe_visual_coverage=recipe_visual_coverage,settings=s,recipe_coverage=recipe_coverage,metadata_counts=metadata_counts,tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
             last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
             item_locale=s.item_locale,visual_count=visual_count,full=full,market_job=market_job,recipe_job=recipe_job,direct_run=direct_run,diagnostics=diagnostics,full_enabled=s.full_market_enabled,recipe_enabled=s.recipes_enabled,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))

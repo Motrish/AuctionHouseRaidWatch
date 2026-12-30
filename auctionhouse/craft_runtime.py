@@ -9,7 +9,7 @@ MAX_NODES=300
 MAX_DEPTH=5
 
 def product(recipe):
-    outputs=recipe["outputs"]
+    outputs=recipe.get("outputs") or {}
     return outputs.get("alliance_crafted_item") or outputs.get("crafted_item")
 
 

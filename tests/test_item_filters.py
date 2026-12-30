@@ -152,7 +152,7 @@ class ItemFilterTests(unittest.TestCase):
         doc={'id':13444,'quality':{'name':{'de_DE':'Gewöhnlich'}},'preview_item':{'spells':[{'description':{'de_DE':'Stellt Mana wieder her.'}}]}}
         b=Blizzard(load())
         with patch.object(b,'get',side_effect=[(doc,{}),({'id':13444,'assets':[{'key':'icon','value':ICON}]},{})]) as get:
-            self.assertEqual(b.item_visual(13444,'de_DE'),(ICON,{'quality':'Gewöhnlich','lines':['Stellt Mana wieder her.']}))
+            self.assertEqual(b.item_visual(13444,'de_DE'),(ICON,{'quality':'Gewöhnlich','lines':['Stellt Mana wieder her.'],'version':2}))
             self.assertEqual(get.call_args_list[1].args[0],'/data/wow/media/item/13444')
             self.assertEqual(get.call_args_list[1].kwargs['namespace'],'static')
         with patch.object(b,'get',side_effect=[(doc,{}),TransportError('Upstream HTTP 404')]):

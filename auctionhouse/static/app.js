@@ -61,15 +61,17 @@ function prepareIcon(img){
   const fallback=()=>{
     const alternative=img.dataset.fallbackSrc;
     if(alternative){delete img.dataset.fallbackSrc;img.src=alternative;return;}
-    img.hidden=true;
+    if(img.src.includes("/static/recipe-generic.png")){img.hidden=true;return;}img.src="/static/recipe-generic.png";
   };
   img.addEventListener("error",fallback);
   if(img.complete&&!img.naturalWidth&&!img.hidden)fallback();
 }
 document.querySelectorAll(".wow-icon img").forEach(prepareIcon);
 const tooltip=document.createElement("div");tooltip.className="item-tooltip";tooltip.id="item-tooltip";tooltip.setAttribute("role","tooltip");tooltip.hidden=true;document.body.append(tooltip);
-let tooltipTarget=null;
-function hideTooltip(){tooltipTarget?.removeAttribute("aria-describedby");tooltipTarget=null;tooltip.hidden=true;}
+let tooltipTarget=null,hideTimer=null;
+function cancelHide(){clearTimeout(hideTimer);hideTimer=null;}
+function scheduleHide(){cancelHide();hideTimer=setTimeout(hideTooltip,180);}
+function hideTooltip(){cancelHide();tooltipTarget?.removeAttribute("aria-describedby");tooltipTarget=null;tooltip.hidden=true;}
 function localItemIcon(id){
   const icon=document.createElement("span");icon.className="wow-icon";icon.setAttribute("aria-hidden","true");
   const img=document.createElement("img");img.src="/assets/items/"+id;img.alt="";img.width=56;img.height=56;img.decoding="async";img.referrerPolicy="no-referrer";
@@ -77,14 +79,15 @@ function localItemIcon(id){
 }
 function showTooltip(target){
   let data;try{data=JSON.parse(target.dataset.itemTooltip);}catch{return;}
+  cancelHide();
   if(tooltipTarget===target||!Number.isInteger(data.id)||data.id<=0||data.id>2147483647)return;
   hideTooltip();tooltipTarget=target;tooltip.replaceChildren();
   const fallback=document.createElement("div");fallback.className="local-tooltip-content";tooltip.append(fallback);
   const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true)||localItemIcon(data.id);icon.querySelectorAll("img").forEach(prepareIcon);heading.append(icon);
-  const name=document.createElement("strong");name.textContent=data.name;heading.append(name);fallback.append(heading);
+  const name=document.createElement("strong");name.textContent=data.name;const quality=String(data.quality||"").toLowerCase();const rarity={"verbreitet":"common","gewöhnlich":"common","common":"common","ungewöhnlich":"uncommon","uncommon":"uncommon","selten":"rare","rar":"rare","rare":"rare","episch":"epic","epic":"epic","legendär":"legendary","legendary":"legendary","schlecht":"poor","poor":"poor"}[quality];if(rarity)name.classList.add("quality-"+rarity);heading.append(name);fallback.append(heading);
   const add=(value,cls)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;(cls==="tooltip-price"?tooltip:fallback).append(p);};
-  add([data.quality,data.category,"Item #"+data.id].filter(Boolean).join(" · "),"tooltip-meta");
-  if(Array.isArray(data.lines)&&data.lines.length)data.lines.forEach(line=>add(line));else add("Keine Spielbeschreibung verfügbar.","tooltip-meta");
+  add([data.quality,data.category,(data.kind==="recipe"?"Rezept #":"Item #")+data.id].filter(Boolean).join(" · "),"tooltip-meta");
+  if(Array.isArray(data.lines)&&data.lines.length)data.lines.forEach(line=>add(line,/^(?:\+|Benutzen:|Anlegen:|Use:|Equip:)/i.test(line)?"tooltip-effect":undefined));else add("Keine Spielbeschreibung verfügbar.","tooltip-meta");
   if(data.price&&data.price!=="—")add("Marktpreis: "+data.price,"tooltip-price");
   target.setAttribute("aria-describedby",tooltip.id);tooltip.hidden=false;positionTooltip();
 }
@@ -102,10 +105,10 @@ function positionTooltip(){
 const tooltipElement=e=>e.target instanceof Element?e.target.closest("[data-item-tooltip]"):null;
 const staysInside=(el,other)=>other instanceof Node&&el.contains(other);
 document.addEventListener("pointerover",e=>{const el=tooltipElement(e);if(el&&e.pointerType!=="touch"&&!staysInside(el,e.relatedTarget))showTooltip(el);});
-document.addEventListener("pointerout",e=>{const el=tooltipElement(e);if(el===tooltipTarget&&el&&!staysInside(el,e.relatedTarget)&&!el.contains(document.activeElement))hideTooltip();});
+document.addEventListener("pointerout",e=>{const el=tooltipElement(e);if(el===tooltipTarget&&el&&!staysInside(el,e.relatedTarget)&&!el.contains(document.activeElement))scheduleHide();});
 document.addEventListener("focusin",e=>{const el=tooltipElement(e);if(el)showTooltip(el);});
 document.addEventListener("focusout",e=>{const el=tooltipElement(e);if(el===tooltipTarget&&el&&!staysInside(el,e.relatedTarget))hideTooltip();});
-document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});window.addEventListener("scroll",hideTooltip,true);window.addEventListener("resize",positionTooltip);
+document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});tooltip.addEventListener("pointerenter",cancelHide);tooltip.addEventListener("pointerleave",()=>{if(!tooltipTarget?.contains(document.activeElement))scheduleHide();});window.addEventListener("scroll",e=>{if(e.target!==tooltip)hideTooltip();},true);window.addEventListener("resize",positionTooltip);
 
 // Browser-local watchlist; no account, cookies, external delivery or server writes.
 (() => {

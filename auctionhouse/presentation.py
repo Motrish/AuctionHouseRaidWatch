@@ -1,7 +1,7 @@
 """German display labels; persisted internal identifiers remain stable."""
 import re
 
-TASK_NAMES={"capture":"Auktionshaus-Abruf","market_ai":"KI-Marktanalyse","news":"Bluepost-Abruf",
+TASK_NAMES={"recipe_visuals":"Lokale Rezept-/Zaubersymbole","capture":"Auktionshaus-Abruf","market_ai":"KI-Marktanalyse","news":"Bluepost-Abruf",
             "event_classification":"KI-Bluepost-Klassifizierung","event_checks":"Ereignisanalysen",
             "item_ai":"KI-Itemanalysen","market_metadata":"Vollständiger Itemkatalog (Blizzard)","item_names":"Deutsche Itemnamen","item_visuals":"Item-Icons & Tooltips","ai_probe":"KI-Verbindungstest","local_assets":"Lokaler Icon-Cache"}
 EVENT_TYPES={"raid":"Raid","drop_rate":"Dropchance","recipe":"Rezeptänderung","class_balance":"Klassenbalance",
