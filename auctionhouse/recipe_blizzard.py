@@ -281,9 +281,10 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
         if fallback_budget:
             alternate="en_GB" if locale=="de_DE" else "de_DE"
             critical=[r for r in records if r.get("mechanics_issue") or
-                      r["reagents"] is None or (r["outputs"] and r["crafted_quantity"] is None)]
+                      (r["outputs"] and (r["reagents"] is None or r["crafted_quantity"] is None))]
             critical_ids={r["blizzard_recipe_id"] for r in critical}
             names_only=[r for r in records if r["blizzard_recipe_id"] not in critical_ids and not r["name"]]
+            service_gaps=[r for r in records if r["blizzard_recipe_id"] not in critical_ids and r["name"] and r["reagents"] is None]
             # Rotate incomplete mechanics too: persistent unsupported IDs must not
             # consume every run's alternate-locale budget.
             if critical:
@@ -292,7 +293,10 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
             if names_only:
                 offset=int(datetime.now(timezone.utc).timestamp()//21600)*fallback_budget%len(names_only)
                 names_only=names_only[offset:]+names_only[:offset]
-            candidates=(critical+names_only)[:min(fallback_budget,request_budget-len(requested))]
+            if service_gaps:
+                offset=int(datetime.now(timezone.utc).timestamp()//21600)*fallback_budget%len(service_gaps)
+                service_gaps=service_gaps[offset:]+service_gaps[:offset]
+            candidates=(critical+names_only+service_gaps)[:min(fallback_budget,request_budget-len(requested))]
             def repair(original):
                 rid=original["blizzard_recipe_id"]
                 try:
