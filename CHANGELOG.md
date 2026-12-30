@@ -1,3 +1,7 @@
+## 2.0.0rc6
+
+- Local item acquisition notes with explicit Wowhead Forever links, recipe learning references and exact Blizzard reagent reverse lookup. No third-party requests from the page.
+
 ## 2.0.0rc5
 
 - Recover transient direct Blizzard static GET connection failures with bounded retries; shorter recipe retry only for confirmed connection failures. Preserve successful media diagnostics when another concurrent request fails.

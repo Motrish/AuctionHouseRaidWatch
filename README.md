@@ -121,3 +121,7 @@ python -m unittest discover -s tests -v
 ```
 
 CI startet eine separate PostgreSQL-17-Testdatenbank, baut das Docker-Image und prüft den Read-only-Compose-Start. Dieser erste Release ist ein entwicklungsfähiger Preview-Stand: kein authentifizierter Live-Test mit deinem Blizzard/AI-Zugang, keine Live-Überprüfung von ah.motrish.de, kein vollständiger Forever-Itemkatalog und keine produktive Freigabe. Die Live-API-Quellen sind community-dokumentiert; ein Fehler wird sichtbar, nicht durch simulierte Preise maskiert.
+
+### Bezugsquellen & Reagenzverwendung
+
+Itemdetails verlinken die deutsche Wowhead-Forever-Seite per Item-ID. Rezeptseiten nutzen eine bestätigte Zauber-ID bzw. die Suche nach Rezeptname, niemals die Blizzard-Rezept-ID als Zauber-ID. Die lokal gepflegten, kleinen und belegten Bezugsnotizen in `auctionhouse/data/acquisition.json` sind von Blizzard-Rezeptmechanik getrennt; sie enthalten keine kopierten Loot-Tabellen, Preise oder Zutaten. Fehlende Quellen werden ausdrücklich gekennzeichnet. Die Rückwärtssuche nutzt die letzte erfolgreich publizierte Blizzard-Rezeptrevision und zeigt jede exakte Reagenzmenge getrennt von hergestellten Items. Kein Scraping, kein Cross-Site-Loading, keine Aussage vollständiger Spielabdeckung.

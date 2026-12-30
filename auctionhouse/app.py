@@ -10,6 +10,7 @@ from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
 from .item_visuals import forever_icon_url,representative_rows
 from .local_assets import icon_path,PLACEHOLDER
+from .acquisition import wowhead_item,item_sources,recipe_source
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
 from .news import related_news
@@ -21,7 +22,7 @@ def create_app(settings=None):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        icon_path=icon_path,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        icon_path=icon_path,wowhead_item=wowhead_item,item_sources=item_sources,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     def operator_authenticated():
         # Authentication is independent of request Origin and proxy headers.
@@ -241,9 +242,9 @@ def create_app(settings=None):
                     abort(400)
                 variants,offers=market_read.depth(c,full,item_id,variant)
                 _,run=recipe_read.current(c)
-                related=recipe_read.by_item(c,run["id"],item_id) if run else []
+                relations=recipe_read.item_relationships(c,run,item_id)
                 return render_template("market_item.html",row=current,shot=full,fresh=market_read.fresh(full),
-                    variants=variants,offers=offers,variant=variant,related=related)
+                    variants=variants,offers=offers,variant=variant,relations=relations)
         if item_id not in catalog:
             abort(404)
         with connect(s) as c:
@@ -252,6 +253,8 @@ def create_app(settings=None):
             row=lookup[item_id]
             analysis=latest_analysis(c,s,"item",str(item_id))
             timing=timing_profile(c,s,item_id)
+            _,run=recipe_read.current(c)
+            relations=recipe_read.item_relationships(c,run,item_id)
             recipe_quotes={q["spell_id"]:q for q in row.get("craft_quotes",[])}
             recipes=[{"definition":recipe,"quote":recipe_quotes.get(recipe["spell_id"]),
                       "materials":[(lookup[i["id"]],i["quantity"]) for i in recipe["ingredients"]]}
@@ -261,7 +264,7 @@ def create_app(settings=None):
                (s.market,'[{"item_id":'+str(item_id)+'}]')).fetchall()
         current=bool(analysis and shot and analysis["snapshot_id"]==shot["id"] and analysis["provider"]==s.provider and analysis["model"]==s.model)
         return render_template("item.html",row=row,shot=shot,analysis=analysis,analysis_current=current,
-                               recipes=recipes,linked=linked,timing=timing,fresh=is_fresh(shot))
+                               recipes=recipes,linked=linked,timing=timing,fresh=is_fresh(shot),relations=relations)
 
     @app.get("/api/v1/items")
     def api_items():
@@ -404,7 +407,7 @@ def create_app(settings=None):
             if request.path.startswith("/api/"):
                 return jsonify(recipe=row["definition"],calculation=result,items=names,revision_history=revisions)
             return render_template("recipe_detail.html",row=row,run=run,shot=full,fresh=market_read.fresh(full),
-                result=result,names=names,quantity=quantity,fee=fee,mode=mode,basis=basis,revisions=revisions)
+                result=result,names=names,quantity=quantity,fee=fee,mode=mode,basis=basis,revisions=revisions,acquisition=recipe_source(row["definition"]))
 
     @app.get("/news")
     def news():
