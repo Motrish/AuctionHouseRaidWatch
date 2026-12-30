@@ -138,7 +138,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
   let running=false;
   async function render(){
     if(running)return;running=true;
-    const rows=load();
+    const rows=load(), initialState=JSON.stringify(rows);
     if(tooltipTarget&&body.contains(tooltipTarget))hideTooltip();
     body.replaceChildren();
     if(!rows.length){status.textContent="Noch keine Gegenstände beobachtet.";running=false;return;}
@@ -148,7 +148,11 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
       const response=await fetch("/api/v2/watchlist?ids="+encodeURIComponent([...new Set(rows.map(r=>r.id))].join(",")),{cache:"no-store"});
       if(!response.ok)throw Error("HTTP");
       payload=await response.json();
+      if(!Array.isArray(payload.items))throw Error("Invalid response");
     }catch{payload={items:[],fresh:false,snapshot_id:null}}
+    // A different tab may have changed a rule while our request was in flight.
+    // Never replace newer local settings or resurrect removed favorites.
+    if(JSON.stringify(load())!==initialState){running=false;return render();}
     const byId=new Map(payload.items.map(r=>[r.item_id,r]));
     const add=(tr,text)=>{const td=document.createElement("td");td.textContent=text;tr.append(td);return td;};
     let alerts=0,changed=false;
@@ -165,7 +169,8 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
       const units=row.variant?variant?.buyable_units:data?.units;
       add(tr,money(price));add(tr,String(units??"—"));
       const input=document.createElement("input");input.type="number";input.min="1";input.max="1000000000000000";input.value=row.limit??"";input.setAttribute("aria-label","Preisgrenze für "+row.name);
-      input.addEventListener("change",()=>{const value=Number(input.value),all=load();const target=all.find(r=>identity(r.id,r.variant)===identity(row.id,row.variant));if(target){target.limit=input.value&&Number.isSafeInteger(value)&&value>0?value:null;target.lastAlert=null;save(all);}render();});
+      input.addEventListener("change",()=>{const value=Number(input.value),all=load();const target=all.find(r=>identity(r.id,r.variant)===identity(row.id,row.variant));if(target){const limit=input.value&&Number.isSafeInteger(value)&&value>0&&value<=1000000000000000?value:null;
+        if(target.limit!==limit){target.limit=limit;target.lastAlert=null;save(all);}}render();});
       add(tr,"").append(input);
       const qualifying=payload.fresh&&price!=null&&units>0&&row.limit!=null&&price<=row.limit&&payload.snapshot_id!=null;
       const state=add(tr,!payload.fresh?"Veraltet / ausstehend":price==null?"Kein Sofortkauf":qualifying?"Preisgrenze erreicht":"Beobachtung aktiv");
@@ -173,10 +178,11 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
       const remove=document.createElement("button");remove.type="button";remove.className="ghost";remove.textContent="Entfernen";remove.addEventListener("click",()=>{save(load().filter(r=>identity(r.id,r.variant)!==identity(row.id,row.variant)));render();});
       add(tr,"").append(remove);body.append(tr);
     }
-    if(changed)save(rows);
+    if(changed&&JSON.stringify(load())===initialState)save(rows);
     status.textContent=alerts?alerts+" neue Preisalarme.":payload.fresh?"Aktueller Blizzard-Snapshot.":"Keine frischen Daten: Preisalarme ausgesetzt.";
     running=false;
   }
   document.querySelector("#watch-refresh")?.addEventListener("click",render);
-  render();setInterval(render,60000);
+  window.addEventListener("storage",e=>{if(e.key===key&&!body.contains(document.activeElement))render();});
+  render();setInterval(()=>{if(!body.contains(document.activeElement))render();},60000);
 })();
