@@ -15,15 +15,21 @@ from .diagnostics import fault, event
 ENCHANT_NAMES={"Armschiene - Überragende Willenskraft","Enchant Bracer - Superior Spirit"}
 ENCHANT_ICON="https://wow.zamimg.com/images/wow/icons/large/inv_enchant_formulagood_01.jpg"
 ITEM_EXAMPLES={
-    16054:["Gegenstandsstufe 60","Benötigt Ingenieurskunst (300)","Lehrt die Herstellung eines Arkanitdrachlings.","Verkaufspreis: 0g 60s 00c"],
-    16022:["Gegenstandsstufe 60","Wird beim Anlegen gebunden","Einzigartig anlegbar","Schmuck","Benötigt Stufe 50","Benötigt Ingenieurskunst (300)","Aktiviert einen Arkanitdrachling für 1 Minute; 1 Stunde Abklingzeit.","Verkaufspreis: 4g 00s 00c"],
+    16054:["Gegenstandsstufe 60","Benötigt Ingenieurskunst (300)","Lehrt die Herstellung eines Arkanitdrachlings."],
+    16022:["Gegenstandsstufe 60","Wird beim Anlegen gebunden","Einzigartig anlegbar","Schmuck","Benötigt Stufe 50","Benötigt Ingenieurskunst (300)","Aktiviert einen Arkanitdrachling für 1 Minute; 1 Stunde Abklingzeit."],
 }
 
 
 def example_item_lines(ident, lines):
+    lines=lines if isinstance(lines,list) else []
     if ident not in ITEM_EXAMPLES or len(lines)>=3:
         return lines
     return list(dict.fromkeys([*lines,"Anzeige-Referenz: Betreiberbeispiel (Wowhead Forever)",*ITEM_EXAMPLES[ident]]))
+
+
+def example_item_name(ident,name=None):
+    if name and name!=f"Item #{ident}": return name
+    return {16054:"Bauplan: Arkanitdrachling",16022:"Arkanitdrachling"}.get(ident,name or f"Item #{ident}")
 
 
 def enchant_example(d):
@@ -120,7 +126,7 @@ def refresh_recipe_visuals(s,client,limit=24):
         pending=c.execute("""SELECT r.recipe_id,r.definition FROM blizzard_recipe_state s
           JOIN blizzard_recipe_records r ON r.run_id=s.run_id LEFT JOIN blizzard_recipe_visuals v USING(recipe_id)
           WHERE s.singleton AND (v.recipe_id IS NULL OR v.last_attempt<now()-CASE WHEN v.body IS NULL THEN interval '1 day' ELSE interval '7 days' END)
-          ORDER BY (v.recipe_id IS NOT NULL), (NOT (r.definition->>'spell_id'='20009' OR r.definition->>'name' IN ('Armschiene - Überragende Willenskraft','Enchant Bracer - Superior Spirit'))) NULLS LAST, (r.output_ids<>ARRAY[]::integer[]),v.last_attempt NULLS FIRST,r.recipe_id LIMIT %s""",(limit,)).fetchall()
+          ORDER BY (v.recipe_id IS NOT NULL), CASE WHEN r.definition->>'spell_id'='20009' OR r.definition->>'name' IN ('Armschiene - Überragende Willenskraft','Enchant Bracer - Superior Spirit') THEN 0 WHEN cardinality(r.output_ids)=0 THEN 1 ELSE 2 END,v.last_attempt NULLS FIRST,r.recipe_id LIMIT %s""",(limit,)).fetchall()
     def one(row):
         rid=row["recipe_id"];d=row["definition"]
         lines,source,body,mime,digest,spell=resolve_visual(client,d,rid,s.item_locale)
@@ -197,6 +203,7 @@ def card(rid,d,names,visual=None,learning_override=None):
         icon=icon_path(learning); lines.append("Symbol: Rezeptgegenstand")
     elif visual and visual.get("cached"):
         icon=f"/assets/recipes/{rid}"
+        if enchant_example(d): lines.append("Symbol: lokal gespeicherte Zauber-/Betreiberreferenz")
     elif output:
         icon=icon_path(output);lines.append("Symbol: Ergebnisitem")
     else:

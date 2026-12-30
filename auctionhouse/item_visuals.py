@@ -46,7 +46,7 @@ def _array(value):
     return value if isinstance(value,list) else []
 
 
-def tooltip_metadata(doc,locale):
+def tooltip_metadata(doc,locale,include_recipe=True):
     """Render bounded, localized API tooltip fields; never synthesize stats."""
     preview=_object(doc.get("preview_item"))
     def named(value):
@@ -72,13 +72,28 @@ def tooltip_metadata(doc,locale):
     add(named(preview.get("inventory_type") or doc.get("inventory_type")))
     if not preview.get("is_subclass_hidden"):
         add(named(preview.get("item_subclass") or doc.get("item_subclass")))
-    for field in ("armor","shield_block","container_slots","charges"):
-        add(display(preview.get(field)))
+    for field,label in (("armor","Rüstung"),("shield_block","Blocken"),("container_slots","Plätze"),("charges","Aufladungen")):
+        val=preview.get(field)
+        shown=display(val)
+        if shown: add(shown)
+        else:
+            amount=number(_object(val).get("value"))
+            if amount is not None: add(f"{amount} {label}")
     weapon=_object(preview.get("weapon"))
     for field in ("damage","attack_speed","dps"):
-        add(display(weapon.get(field)))
+        val=_object(weapon.get(field)); shown=display(val)
+        if shown: add(shown)
+        elif field=="damage":
+            low=number(val.get("min_value")); high=number(val.get("max_value"))
+            if low is not None and high is not None and low<=high: add(f"{low}–{high} Schaden")
+        elif type(val.get("value")) in (int,float) and 0<=val["value"]<=10**12:
+            add(f"{'Tempo' if field=='attack_speed' else 'Schaden pro Sekunde'}: {val['value']:g}")
     for stat in _array(preview.get("stats"))[:32]:
-        add(display(stat))
+        obj=_object(stat); shown=display(obj)
+        if shown: add(shown)
+        else:
+            name=named(obj.get("type")); value=obj.get("value")
+            if name and type(value) is int and -10**12<=value<=10**12: add(f"{value:+d} {name}")
     for field in ("socket_bonus","crafting_reagent","conjured","legacy"):
         add(preview.get(field))
     for socket in _array(preview.get("sockets"))[:8]:
@@ -112,6 +127,20 @@ def tooltip_metadata(doc,locale):
     learned=_object(_object(recipe.get("item")).get("item")).get("id")
     if type(learned) is int and 0<learned<=2147483647:
         result["teaches_item_id"]=learned
+    if include_recipe and recipe:
+        crafted=_object(recipe.get("item")); crafted_name=localized_text(crafted.get("name"),locale)
+        if crafted_name: add("Ergebnis: "+crafted_name)
+        if crafted:
+            # Preview only: no recursive recipe graph or new recipe definitions.
+            for line in tooltip_metadata({"preview_item":crafted},locale,False)["lines"]: add(line)
+        reagent_display=localized_text(recipe.get("reagents_display_string"),locale)
+        if reagent_display: add(reagent_display)
+        else:
+            materials=[]
+            for row in _array(recipe.get("reagents"))[:40]:
+                ref=_object(_object(row).get("reagent")); label=named(ref); amount=number(_object(row).get("quantity"))
+                if label and amount is not None: materials.append(f"{amount} × {label}")
+            if materials: add("Reagenzien: "+", ".join(materials))
     return result
 
 def representative_rows(rows):

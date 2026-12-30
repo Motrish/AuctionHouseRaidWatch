@@ -3,13 +3,13 @@
 {%- endmacro %}
 {% macro item_tooltip(r) -%}
 {% set id=r.item_id|default(r.id) -%}
-{% set name=r.name|default(none) or r.name_de|default(none) or r.name_en|default(none) or 'Item #'~id -%}
+{% set name=example_item_name(id,r.name|default(none) or r.name_de|default(none) or r.name_en|default(none)) -%}
 {% set meta=r.tooltip|default(none) or {} -%}
 data-item-tooltip='{{dict(name=name,category=r.category_label|default(none) or r.category|default(''),id=id,quality=meta.get('quality') or r.quality|default(none),lines=example_item_lines(id,meta.get('lines',[])),icon=icon_path(id),price=r.market|money if r.market is defined else none)|tojson}}'
 {%- endmacro %}
 {% macro item_link(r,label=none,href=none) -%}
 {% set id=r.item_id|default(r.id) -%}
-<a class="item-link" href="{{href or url_for('item',item_id=id)}}" {{item_tooltip(r)}}>{{item_icon(r)}}<span>{{label or r.name|default(none) or r.name_de|default(none) or r.name_en|default(none) or 'Item #'~id}}</span></a>
+<a class="item-link" href="{{href or url_for('item',item_id=id)}}" {{item_tooltip(r)}}>{{item_icon(r)}}<span>{{label or example_item_name(id,r.name|default(none) or r.name_de|default(none) or r.name_en|default(none))}}</span></a>
 {%- endmacro %}
 {% macro item_ref(id,lookup,label=none,href=none) -%}
 {{item_link(lookup.get(id,{'item_id':id}),label,href)}}
