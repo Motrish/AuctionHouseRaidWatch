@@ -15,7 +15,7 @@ from .recipe_visuals import example_item_lines,example_item_name
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
 from .news import related_news
-from .presentation import TASK_NAMES,EVENT_TYPES,STAGES,DIRECTIONS,PROVIDERS,FACTIONS,display_task
+from .presentation import TASK_NAMES,EVENT_TYPES,STAGES,DIRECTIONS,PROVIDERS,FACTIONS,display_task,item_quality,quality_class
 
 def create_app(settings=None):
     s=settings or load()
@@ -23,7 +23,7 @@ def create_app(settings=None):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        icon_path=icon_path,example_item_lines=example_item_lines,example_item_name=example_item_name,wowhead_item=wowhead_item,item_sources=item_sources,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        icon_path=icon_path,item_quality=item_quality,quality_class=quality_class,example_item_lines=example_item_lines,example_item_name=example_item_name,wowhead_item=wowhead_item,item_sources=item_sources,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     def operator_authenticated():
         # Authentication is independent of request Origin and proxy headers.
@@ -189,11 +189,11 @@ def create_app(settings=None):
                 state,run=recipe_read.current(c)
                 shot=market_read.snapshot(c,s)
                 rows,total,page,prof,status,sort=opportunities(c,run,shot,request.args,fee)
-                cards,names=recipe_read.recipe_cards(c,rows,shot,run["id"] if run else None)
+                cards,_=recipe_read.recipe_cards(c,rows,shot,run["id"] if run else None,prefer_output_quality=True)
         except (ValueError,TypeError):
             abort(400)
         return render_template("crafting.html",run=run,shot=shot,fresh=market_read.fresh(shot),rows=rows,total=total,
-            page=page,pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,status=status,sort=sort,fee=fee,names=names,cards=cards)
+            page=page,pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,status=status,sort=sort,fee=fee,cards=cards)
 
     @app.get("/professions")
     def professions():
@@ -376,7 +376,7 @@ def create_app(settings=None):
                      FROM full_market_variant_history WHERE observation_id=%s AND item_id=ANY(%s) ORDER BY item_id,variant_key LIMIT 3000""",(full["id"],ids)).fetchall():
                     v["buyable_units"]=int(v["buyable_units"])
                     variants.setdefault(v["item_id"],[]).append(v)
-            return jsonify(items=[{**r,"tooltip":{**(r["tooltip"] or {}),"lines":example_item_lines(r["item_id"],(r["tooltip"] or {}).get("lines",[]))},"units":int(r["units"] or 0),"variants":variants.get(r["item_id"],[])} for r in rows],
+            return jsonify(items=[{**r,"display_quality":item_quality(r),"quality_class":quality_class(item_quality(r)),"tooltip":{**(r["tooltip"] or {}),"lines":example_item_lines(r["item_id"],(r["tooltip"] or {}).get("lines",[]))},"units":int(r["units"] or 0),"variants":variants.get(r["item_id"],[])} for r in rows],
                 snapshot_id=full["id"] if full else None,fresh=market_read.fresh(full))
 
     @app.get("/watchlist")

@@ -32,6 +32,20 @@ class RecipeVisualTests(unittest.TestCase):
         self.assertIn("inv_scroll_06.jpg",forever_icon_url(16054))
         self.assertTrue(any("Betreiberbeispiel" in l for l in example_item_lines(16054,[])))
 
+    def test_recipe_quality_keeps_source_identity(self):
+        definition={"name":"Arkanitdrachling","outputs":{"crafted_item":16022},"reagents":[]}
+        names={16054:{"quality":"Selten"},16022:{"tooltip":{"quality":"Episch"}}}
+        recipe=card(123,definition,names)
+        self.assertEqual((recipe["quality"],recipe["quality_source"]),("Selten","Rezeptgegenstand"))
+        crafting=card(123,definition,names,prefer_output_quality=True)
+        self.assertEqual((crafting["quality"],crafting["quality_source"]),("Episch","Ergebnisitem"))
+        self.assertEqual(crafting["icon"],recipe["icon"])
+        self.assertEqual(crafting["lines"],recipe["lines"])
+        self.assertEqual(card(123,definition,{16022:names[16022]})["quality"],"Episch")
+        service=card(124,{"name":"Andere Verzauberung","outputs":{},"reagents":[]},{})
+        self.assertIsNone(service["quality"])
+        self.assertIsNone(service["quality_source"])
+
     def test_verified_media_and_spell_namespaces(self):
         media={"id":321,"key":{"href":"https://eu.api.blizzard.com/data/wow/media/recipe/321?namespace=static-forever-eu"}}
         self.assertEqual(recipe_media_id({"media":media}),321)

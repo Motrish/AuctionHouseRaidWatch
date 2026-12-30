@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "macros.html" import row_table,freshness,item_icon,item_tooltip with context %}
+{% extends "base.html" %}{% from "macros.html" import row_table,freshness,item_icon,item_tooltip,item_name with context %}
 {% block title %}Marktübersicht · AuctionHouse{% endblock %}
 {% block body %}
 <div class="heading"><h1>Marktübersicht</h1><p class="muted">Gegenstände und Materialien des überwachten Katalogs</p></div>{{freshness(shot,fresh)}}
@@ -10,7 +10,7 @@
 </div></div>
 <div class="filter-group"><h2>Gegenstände</h2><div class="filter-tiles item-tiles" aria-label="Gegenstände">
 <a class="filter-tile {{'active' if not selected else ''}}" href="{{url_for('items',category=category,q=q)}}" {% if not selected %}aria-current="true"{% endif %}>{{item_icon(all_filter_icon)}}Alle Gegenstände</a>
-{% for r in item_choices %}<a class="filter-tile item-choice" data-item-active="{{'true' if not selected or selected==r.item_id else 'false'}}" href="{{url_for('items',category=category,q=q,item=r.item_id)}}" {% if selected==r.item_id %}aria-current="true"{% endif %} {{item_tooltip(r)}}>{{item_icon(r)}}<span>{{r.name}}</span></a>{% endfor %}
+{% for r in item_choices %}<a class="filter-tile item-choice" data-item-active="{{'true' if not selected or selected==r.item_id else 'false'}}" href="{{url_for('items',category=category,q=q,item=r.item_id)}}" {% if selected==r.item_id %}aria-current="true"{% endif %} {{item_tooltip(r)}}>{{item_icon(r)}}{{item_name(r)}}</a>{% endfor %}
 </div></div>
 </section>
 <section class="panel"><div class="section-head"><h2>{{rows|length}} Gegenstände</h2>{% if selected %}<a href="{{url_for('item',item_id=selected)}}">Itemdetails öffnen</a>{% endif %}</div>{{row_table(rows,fresh)}}</section>{% endblock %}
