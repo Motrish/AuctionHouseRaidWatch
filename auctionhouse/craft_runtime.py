@@ -2,7 +2,7 @@
 from copy import deepcopy
 from math import ceil
 from .market_read import fresh
-from .vendor_prices import purchase_quote, vendor_offer
+from .vendor_prices import purchase_quote, vendor_offer, unit_price
 from .craft_constraints import restricted, with_visual_cooldown
 
 MAX_ITEMS=80
@@ -61,7 +61,8 @@ def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=
             if quote["vendor_quantity"]:
                 line=state["purchases"].setdefault((item,"vendor"),{"item_id":item,"quantity":0,"cost":0,
                     "source":"vendor","vendor":vendor["vendor"],"location":vendor["location"],
-                    "source_url":vendor["source"],"unit_price":vendor["copper"]})
+                    "source_url":vendor["source"],"unit_price":unit_price(vendor),
+                    "bundle":vendor.get("bundle",1),"bundle_price":vendor["copper"]})
                 line["quantity"]+=quote["vendor_quantity"]
                 line["cost"]+=quote["vendor_cost"]
                 node.update(vendor_quantity=quote["vendor_quantity"],ah_quantity=quote["ah_quantity"])

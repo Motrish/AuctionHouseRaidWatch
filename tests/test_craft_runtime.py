@@ -83,3 +83,29 @@ class RuntimeCraftTests(unittest.TestCase):
         self.assertEqual(purchase_quote([],4,vendor)["cost"],4*unit)
         self.assertIsNone(purchase_quote([],4))
         self.assertEqual(purchase_quote([{"route":"auction","quantity":5,"buyout_total":unit,"unit_price":None}],2,vendor)["surplus"],3)
+
+    def test_vendor_bundle_exact_mixed_quote_and_surplus(self):
+        from auctionhouse.vendor_prices import vendor_offer, purchase_quote, vendor_sources, vendor_coverage
+        vendor=vendor_offer(3372)
+        self.assertEqual((vendor["bundle"],vendor["copper"]),(5,180))
+        self.assertEqual(purchase_quote([],2,vendor)["vendor_quantity"],5)
+        self.assertEqual(purchase_quote([],2,vendor)["surplus"],3)
+        rows=[{"route":"commodity","quantity":20,"unit_price":70,"buyout_total":1400}]
+        q=purchase_quote(rows,6,vendor)
+        self.assertEqual((q["cost"],q["ah_quantity"],q["vendor_quantity"]),(250,1,5))
+        self.assertEqual(q["takes"],[(0,1)])
+        # Exact within the bounded book: the first cheapest-per-unit stack can
+        # be more expensive than the later stack for the required quantity.
+        rows=[{"route":"auction","quantity":5,"buyout_total":100},
+              {"route":"auction","quantity":3,"buyout_total":90}]
+        self.assertEqual(purchase_quote(rows,3,vendor)["cost"],90)
+        result=plan_recipe(recipe(1,10,1,[(3372,2),(3372,3)]),1,lambda _:[],{},vendor_lookup=vendor_offer)
+        self.assertEqual(result["cost"],180)
+        self.assertEqual(result["purchases"][0]["quantity"],5)
+        self.assertFalse(result["surplus"])
+        self.assertIsNone(vendor_offer(3371))
+        self.assertEqual(vendor_sources(3371)[0]["stock"],"unknown")
+        self.assertIsNone(vendor_offer(251469))
+        self.assertGreater(vendor_coverage()["known"],vendor_coverage()["priced"])
+        # Large quantities still buy full vendor packs, never fractional ones.
+        self.assertEqual(purchase_quote([],257,vendor)["cost"],52*180)

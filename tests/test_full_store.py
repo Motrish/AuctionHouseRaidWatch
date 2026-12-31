@@ -130,6 +130,17 @@ class FullStoreIntegration(unittest.TestCase):
             vendor_rows,*_=opportunities(c,recipe_run,snapshot(c,self.s),{"status":"all"},500,vendor_lookup=vendor)
             self.assertEqual(vendor_rows[0]["cost"],60)
             self.assertEqual(vendor_rows[0]["vendor_materials"],1)
+            bundle=lambda i: {"copper":70,"bundle":5,"vendor":"Fixture merchant","location":"Fixture",
+                               "source":"https://www.wowhead.com/forever/item=999999"} if i==999999 else None
+            bundle_rows,*_=opportunities(c,recipe_run,snapshot(c,self.s),{"status":"all"},500,vendor_lookup=bundle)
+            self.assertEqual(bundle_rows[0]["cost"],70)
+            self.assertEqual(bundle_rows[0]["vendor_materials"],1)
+            from auctionhouse.craft_runtime import calculate
+            result=calculate(c,snapshot(c,self.s),definition,recipe_run["id"],1,"buy",500,vendor_lookup=bundle)
+            self.assertEqual(result["cost"],70)
+            self.assertEqual(result["purchases"][0]["quantity"],5)
+            self.assertEqual(result["surplus"][999999],3)
+
 
         market=client.get("/api/v2/items?q=20725").json
         self.assertEqual(market["total"],1)
