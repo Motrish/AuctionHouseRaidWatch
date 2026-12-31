@@ -477,6 +477,13 @@ def create_app(settings=None):
             records=recent(c,s.market,100)
         return jsonify(version=__version__,market=s.market,events=records)
 
+    @app.get("/system/recipe-coverage")
+    def system_recipe_coverage():
+        from .recipe_coverage import coverage
+        with connect(s) as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            return jsonify(coverage(c))
+
     @app.get("/system")
     def system():
         with connect(s) as c:

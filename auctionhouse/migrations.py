@@ -254,6 +254,22 @@ MIGRATIONS = (
         );
         CREATE INDEX full_market_ai_recent ON full_market_ai_reports(market,created_at DESC);
     """),
+    (11, "direct_recipe_publication_history", """
+        CREATE TABLE blizzard_recipe_publications (
+            id bigserial PRIMARY KEY,
+            published_at timestamptz NOT NULL DEFAULT now(),
+            previous_run_id bigint REFERENCES blizzard_recipe_runs(id),
+            run_id bigint NOT NULL REFERENCES blizzard_recipe_runs(id),
+            schedule_kind text NOT NULL CHECK(schedule_kind IN ('delta','full')),
+            request_count integer NOT NULL CHECK(request_count>0),
+            added_ids integer[] NOT NULL,
+            changed_ids integer[] NOT NULL,
+            missing_ids integer[] NOT NULL,
+            incomplete_professions integer[] NOT NULL,
+            unknown_mechanics integer[] NOT NULL
+        );
+        CREATE INDEX blizzard_recipe_publications_recent ON blizzard_recipe_publications(id DESC);
+    """),
 )
 
 

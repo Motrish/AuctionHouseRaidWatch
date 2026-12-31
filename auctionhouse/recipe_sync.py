@@ -53,9 +53,10 @@ def publish(c, report, plan):
             raise ValueError("Missing profession membership")
         records.append((rid,Jsonb(r),digest(r),professions,items,outputs))
         item_ids.update(items)
-    missing=len(old.keys()-seen)
-    added=len(seen-old.keys())
-    changed=sum(x[0] in old and old[x[0]]!=x[2] for x in records)
+    missing_ids=sorted(old.keys()-seen)
+    added_ids=sorted(seen-old.keys())
+    changed_ids=sorted(x[0] for x in records if x[0] in old and old[x[0]]!=x[2])
+    missing,added,changed=len(missing_ids),len(added_ids),len(changed_ids)
     if found:
         run_id=found["id"]
     else:
@@ -89,6 +90,12 @@ def publish(c, report, plan):
         with c.cursor() as cur:
             cur.executemany(update_names,
                             [(label,ident) for ident,label in names.items()])
+    # Audit each completed comparison, even if its immutable catalog is reused.
+    c.execute("""INSERT INTO blizzard_recipe_publications
+        (previous_run_id,run_id,schedule_kind,request_count,added_ids,changed_ids,missing_ids,
+         incomplete_professions,unknown_mechanics) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (old_id,run_id,plan["kind"] or "delta",report["request_count"],added_ids,changed_ids,missing_ids,
+         sorted(report.get("incomplete_professions",[])),sorted(report.get("unknown_mechanics",[]))))
     # Never delete earlier runs, including records absent from a later inventory.
     c.execute("""UPDATE blizzard_recipe_state SET run_id=%s,last_success=now(),daily_slot=%s,
         weekly_slot=CASE WHEN %s='full' THEN %s ELSE weekly_slot END,next_attempt=%s,
@@ -112,7 +119,12 @@ def sync_once(s, client, *, fetch=capture):
                 AND recorded_at+retry_after_seconds*interval '1 second'>now()""",(s.market,)).fetchone()["until"]
             if paused: return "not_due"
             if old and old["next_attempt"]>current:
-                return "not_due"
+                # The session lock above proves no other importer is active.
+                # A crash can leave a running marker/one-hour lease behind;
+                # wait five minutes from its start before safe recovery.
+                if (old["status"]!="running" or not old["last_started"]
+                        or old["last_started"]>current-timedelta(minutes=5)):
+                    return "not_due"
             plan=plan_discovery(current,last_daily_slot=old["daily_slot"] if old else None,
                                  last_full_slot=old["weekly_slot"] if old else None)
             if not plan["kind"]:

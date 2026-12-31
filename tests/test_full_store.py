@@ -96,6 +96,64 @@ class FullStoreIntegration(unittest.TestCase):
         self.assertEqual(costs,{(20725,1):50,(20725,2):101,(20725,3):101})
         self.assertEqual(vendor,set())
 
+    def test_direct_recipe_schedule_publication_and_restart_recovery(self):
+        from unittest.mock import Mock
+        from auctionhouse.app import create_app
+        from auctionhouse.db import connect,now
+        from auctionhouse.http import TransportError
+        from auctionhouse.recipe_sync import sync_once,state,digest
+        s=replace(self.s,blizzard_id="fixture",blizzard_secret="fixture")
+        def fixture(quantity,extra=False):
+            records=[{"blizzard_recipe_id":98765,"spell_id":None,"name":"Fixture recipe",
+                "memberships":[{"profession_id":1,"skill_tier_id":2,"category":"Fixture"}],
+                "outputs":{"crafted_item":20725},"crafted_quantity":{"minimum":1,"maximum":1},
+                "reagents":[{"item_id":999999,"quantity":quantity}]}]
+            if extra:
+                records.append({**records[0],"blizzard_recipe_id":98766})
+            inventory=[{"profession_id":1,"name":"Fixture","inventory_status":"enumerated",
+                        "tiers":[{"skill_tier_id":2,"categories":[{"name":"Fixture","recipe_ids":[r["blizzard_recipe_id"] for r in records]}]}]}]
+            return {"source":"blizzard_api","namespace":"static-forever-eu","inventory_enumerated":True,
+                "locale":"en_GB","records":records,"inventory":inventory,
+                "finished_at":now().isoformat(),"request_count":4,"content_sha256":digest(records)}
+        one=fixture(2)
+        fetch=Mock(return_value=one)
+        self.assertEqual(sync_once(s,None,fetch=fetch),"ok")
+        with connect(s) as c:
+            first=state(c)["run_id"]
+            self.assertEqual(c.execute("SELECT count(*) n FROM blizzard_recipe_runs").fetchone()["n"],1)
+            c.execute("SELECT pg_advisory_lock(31874013)")
+            self.assertEqual(sync_once(s,None,fetch=fetch),"busy")
+            c.execute("SELECT pg_advisory_unlock(31874013)")
+        self.assertEqual(sync_once(s,None,fetch=fetch),"not_due")
+        self.assertEqual(fetch.call_count,1)
+        # Repeated input after a confirmed abandoned run reuses the catalog.
+        with connect(s) as c:
+            c.execute("""UPDATE blizzard_recipe_state SET status='running',last_started=now()-interval '10 minutes',
+                next_attempt=now()+interval '50 minutes'""")
+        self.assertEqual(sync_once(s,None,fetch=fetch),"ok")
+        with connect(s) as c:
+            self.assertEqual(state(c)["run_id"],first)
+            self.assertEqual(c.execute("SELECT count(*) n FROM blizzard_recipe_runs").fetchone()["n"],1)
+            c.execute("UPDATE blizzard_recipe_state SET next_attempt=now()-interval '1 minute'")
+        fetch.return_value=fixture(3,True)
+        self.assertEqual(sync_once(s,None,fetch=fetch),"ok")
+        data=create_app(s).test_client().get("/system/recipe-coverage").json
+        self.assertEqual((data["indexed_ids"],data["published_ids"]),(2,2))
+        self.assertEqual(data["last_publication"]["added_ids"],[98766])
+        self.assertEqual(data["last_publication"]["changed_ids"],[98765])
+        self.assertFalse(data["game_completeness_verified"])
+        self.assertIsNone(data["build"])
+        second=data["run_id"]
+        with connect(s) as c:
+            c.execute("UPDATE blizzard_recipe_state SET next_attempt=now()-interval '1 minute'")
+        fetch.side_effect=TransportError("Upstream HTTP 429",retry_after=7200)
+        self.assertEqual(sync_once(s,None,fetch=fetch),"error")
+        self.assertEqual(sync_once(s,None,fetch=fetch),"not_due")
+        with connect(s) as c:
+            self.assertEqual(state(c)["run_id"],second)
+            self.assertGreater(state(c)["next_attempt"],now()+timedelta(hours=1))
+            self.assertEqual(c.execute("SELECT count(*) n FROM blizzard_recipe_publications").fetchone()["n"],3)
+
     def test_full_market_ai_uses_new_ids_and_one_report_per_observation(self):
         from unittest.mock import patch
         from auctionhouse.full_capture import make_capture
