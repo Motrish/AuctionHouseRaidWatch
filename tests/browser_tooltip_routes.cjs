@@ -82,9 +82,10 @@ const assert=require('node:assert/strict');
     // One deterministic local price-alert check: base vs variant, same
     // snapshot reload/dedupe, stale data and user-edited threshold.
     const variant='a'.repeat(64);
-    let fresh=true;
-    await page.route('**/api/v2/watchlist?*',r=>r.fulfill({json:{
-      snapshot_id:123,fresh,items:[{item_id:13444,name_de:'Testitem',minimum:10,units:2,
+    let fresh=true,failed=false;
+    await page.route('**/api/v2/watchlist?*',r=>failed?r.abort():r.fulfill({json:{
+      snapshot_id:123,fresh,source_at:'2026-12-31T12:00:00+00:00',
+      items:[{item_id:13444,name_de:'Testitem',minimum:10,market:100,units:2,trend24:10,trend7:-5,reference:95,samples:5,delta:5.26,signal:'normal',
         variants:[{variant_key:variant,minimum_unit_price:30,buyable_units:1}]}]
     }}));
     await page.evaluate(variant=>localStorage.setItem('auctionhouse.watchlist.v2',JSON.stringify([
@@ -95,12 +96,35 @@ const assert=require('node:assert/strict');
     await page.getByText('1 neue Preisalarme.').waitFor();
     assert.equal(await page.locator('#watch-rows tr').count(),2);
     assert.equal(await page.getByText('Preisgrenze erreicht',{exact:true}).count(),1);
+    assert.match(await page.locator('#watch-rows tr').first().innerText(),/\+10 %/);
+    assert.match(await page.locator('#watch-rows tr').first().innerText(),/-5 %/);
+    assert.doesNotMatch(await page.locator('#watch-rows tr').last().innerText(),/\+10 %/);
+    assert.match(await page.locator('#watch-source').innerText(),/Blizzard-Datenstand/);
     await page.reload();
     await page.getByText('Aktueller Blizzard-Snapshot.').waitFor();
     fresh=false;
     await page.locator('#watch-refresh').click();
     await page.getByText('Keine frischen Daten: Preisalarme ausgesetzt.').waitFor();
     assert.equal(await page.getByText('Preisgrenze erreicht',{exact:true}).count(),0);
+    failed=true;
+    await page.locator('#watch-refresh').click();
+    await page.getByText('Keine frischen Daten: Preisalarme ausgesetzt.').waitFor();
+    assert.equal(await page.getByText('Preisgrenze erreicht',{exact:true}).count(),0);
+    await page.unroute('**/api/v2/watchlist?*');
+    await page.goto(base+'/items/13444');
+    const favorite=page.locator('[data-watch-item="13444"][data-watch-variant=""]');
+    assert.equal(await favorite.getAttribute('aria-pressed'),'true');
+    await favorite.click();await page.reload();
+    assert.equal(await favorite.getAttribute('aria-pressed'),'false');
+    await favorite.click();await page.reload();
+    assert.equal(await favorite.getAttribute('aria-pressed'),'true');
+    await page.goto(base+'/watchlist');
+    await page.locator('#watch-rows tr').first().waitFor();
+    assert.equal(await page.locator('#watch-rows tr').count(),2);
+    await page.locator('#watch-rows tr').first().getByRole('button',{name:'Entfernen'}).click();
+    await page.reload();
+    await page.locator('#watch-rows tr').first().waitFor();
+    assert.equal(await page.locator('#watch-rows tr').count(),1);
     assert.deepEqual(external,[]);
     console.log('Local tooltip hover/focus: crafting, professions, recipe materials, reagent use, watchlist and refresh');
   } finally {await browser.close();}

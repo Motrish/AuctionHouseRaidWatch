@@ -1,3 +1,7 @@
+## 2.0.0rc20
+
+- Browser-local watchlist: show source timestamp, market median, bounded 24h/7d comparison, reference deviation, sample count and signal. Hide temporal comparisons on stale data or exact-variant rows, preserve exact per-variant prices and alarm isolation. Verify missing-history, same-price, network failure and favorite reload behavior.
+
 ## 2.0.0rc19
 
 - Independently resolve official item media when both localized item endpoints return 404, without claiming verified names or mechanics. Keep bounded retries and exact identity checking. Fall back to an already verified same-ID icon when official raster fetch fails; preserve previously cached images. Separate confirmed icon URLs from local cached images in system diagnostics.

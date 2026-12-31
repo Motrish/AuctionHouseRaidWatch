@@ -115,6 +115,33 @@ def detail(c,s,shot,item_id):
     return row_view(row,s.item_locale) if isinstance(row,dict) else None
 
 
+def watchlist_rows(c,s,shot,ids):
+    """Bounded same-market historical comparisons for the browser's item favorites.
+    No interpolation: report missing observations as unknown, not zero change.
+    """
+    if not ids:
+        return []
+    sid=shot["observation_id"] if shot else 0
+    at=shot["observed_at"] if shot else now()
+    rows=c.execute("""SELECT i.item_id,i.name_de,i.name_en,i.category,i.quality,i.tooltip,
+        h.minimum,h.market,h.units,h.cheap_units,h.depth20,past.reference,past.samples,
+        day.previous24,week.previous7 """+BASE+" "+HISTORY+"""
+        LEFT JOIN LATERAL (
+          SELECT x.market AS previous7 FROM full_market_item_history x
+          JOIN full_market_observations o ON o.id=x.observation_id
+          WHERE x.item_id=i.item_id AND o.market=%s
+            AND o.observed_at<=%s - interval '7 days' AND o.observed_at>=%s - interval '14 days'
+          ORDER BY o.observed_at DESC LIMIT 1
+        ) week ON true
+        WHERE i.item_id=ANY(%s)""",(sid,sid,at,at,at,at,MARKET,at,at,ids)).fetchall()
+    result=[]
+    for row in rows:
+        item=row_view(row,s.item_locale)
+        item["trend7"]=change(item["market"],item["previous7"])
+        result.append(item)
+    return result
+
+
 def history(c,item_id,days):
     if days not in PERIODS:
         raise ValueError("Invalid period")
