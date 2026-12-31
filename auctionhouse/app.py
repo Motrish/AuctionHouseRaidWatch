@@ -500,7 +500,9 @@ def create_app(settings=None):
               WHERE r.run_id=%s""",(recipe_job["run_id"] if recipe_job else None,)).fetchone()
             metadata_counts=c.execute("""SELECT count(*) AS total,count(*) FILTER (WHERE name_de IS NOT NULL) AS de,
               count(*) FILTER (WHERE name_en IS NOT NULL) AS en,count(*) FILTER (WHERE icon_url IS NOT NULL) AS icons,
-              count(*) FILTER (WHERE tooltip->>'version'='2') AS rich_tooltips,count(*) FILTER (WHERE last_attempt IS NULL) AS pending,count(*) FILTER (WHERE status='missing') AS missing
+              count(*) FILTER (WHERE tooltip->>'version'='2') AS rich_tooltips,count(*) FILTER (WHERE last_attempt IS NULL) AS pending,count(*) FILTER (WHERE status='missing') AS missing,
+              count(*) FILTER (WHERE status='missing' AND icon_url IS NOT NULL) AS media_only,
+              count(*) FILTER (WHERE EXISTS(SELECT 1 FROM local_item_assets a WHERE a.item_id=market_items.item_id AND a.body IS NOT NULL)) AS cached
               FROM market_items""").fetchone()
         return render_template("system.html",local_assets=local_assets,recipe_visual_coverage=recipe_visual_coverage,settings=s,recipe_coverage=recipe_coverage,metadata_counts=metadata_counts,tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,

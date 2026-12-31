@@ -1,3 +1,7 @@
+## 2.0.0rc19
+
+- Independently resolve official item media when both localized item endpoints return 404, without claiming verified names or mechanics. Keep bounded retries and exact identity checking. Fall back to an already verified same-ID icon when official raster fetch fails; preserve previously cached images. Separate confirmed icon URLs from local cached images in system diagnostics.
+
 ## 2.0.0rc18
 
 - Exact bounded whole-stack/commodity purchase selection up to 256 required units even when no merchant offer is verified. Reuse one bounded auction book per reagent item in ranking and profession portal; prune dominated equal-size stacks. Larger quantities retain the disclosed prefix heuristic. No market-wide optimization claim.
