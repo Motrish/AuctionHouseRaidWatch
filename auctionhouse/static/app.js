@@ -152,12 +152,16 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
   const body=document.querySelector("#watch-rows"),status=document.querySelector("#watch-status");
   if(!body||!status)return;
   const money=n=>n===null||n===undefined?"—":Math.floor(n/10000)+"g "+String(Math.floor(n/100)%100).padStart(2,"0")+"s "+String(n%100).padStart(2,"0")+"c";
+  const source=document.querySelector("#watch-source");
+  const percent=n=>Number.isFinite(n)?(n>0?"+":"")+n.toLocaleString("de-DE",{maximumFractionDigits:2})+" %":"—";
+  const signals={normal:"Unauffällig",buy:"Unter Referenz",wait:"Über Referenz",insufficient:"Zu wenig Daten"};
   let running=false;
   async function render(){
     if(running)return;running=true;
     const rows=load(), initialState=JSON.stringify(rows);
     if(tooltipTarget&&body.contains(tooltipTarget))hideTooltip();
     body.replaceChildren();
+    if(source)source.textContent="";
     if(!rows.length){status.textContent="Noch keine Gegenstände beobachtet.";running=false;return;}
     status.textContent="Marktdaten werden geladen …";
     let payload;
@@ -170,6 +174,10 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
     // A different tab may have changed a rule while our request was in flight.
     // Never replace newer local settings or resurrect removed favorites.
     if(JSON.stringify(load())!==initialState){running=false;return render();}
+    if(source&&payload.source_at){
+      const timestamp=new Date(payload.source_at);
+      if(Number.isFinite(timestamp.getTime()))source.textContent="Blizzard-Datenstand: "+timestamp.toLocaleString("de-DE",{timeZone:"Europe/Berlin",timeZoneName:"short"});
+    }
     const byId=new Map(payload.items.map(r=>[r.item_id,r]));
     const add=(tr,text)=>{const td=document.createElement("td");td.textContent=text;tr.append(td);return td;};
     let alerts=0,changed=false;
@@ -179,12 +187,18 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
       const data=byId.get(row.id);
       const itemName=data?.name_de||data?.name_en||row.name||"Item #"+row.id;
       link.className="item-link";
-      link.dataset.itemTooltip=JSON.stringify({id:row.id,name:itemName,category:data?.category||"",quality:data?.display_quality||null,quality_class:data?.quality_class,lines:data?.tooltip?.lines||[],price:money(data?.market)});
+      link.dataset.itemTooltip=JSON.stringify({id:row.id,name:itemName,category:data?.category||"",quality:data?.display_quality||null,quality_class:data?.quality_class,lines:data?.tooltip?.lines||[],price:money(row.variant?data?.variants?.find(v=>v.variant_key===row.variant)?.minimum_unit_price:data?.market)});
       const label=document.createElement("span");label.textContent=itemName+(row.variant?" · Variante":"");applyQuality(label,data?.quality_class);link.append(localItemIcon(row.id),label);first.append(link);
       const variant=row.variant?data?.variants?.find(v=>v.variant_key===row.variant):null;
       const price=row.variant?variant?.minimum_unit_price:data?.minimum;
       const units=row.variant?variant?.buyable_units:data?.units;
       add(tr,money(price));add(tr,String(units??"—"));
+      const comparable=payload.fresh&&!row.variant&&data;
+      add(tr,comparable?money(data.market):"—");
+      add(tr,comparable?money(data.depth20):"—");
+      add(tr,comparable?percent(data.trend24):"—");
+      add(tr,comparable?percent(data.trend7):"—");
+      add(tr,comparable?money(data.reference)+" · "+percent(data.delta)+" · "+(data.samples??0)+" Stichproben · "+(signals[data.signal]||signals.insufficient):row.variant?"Nur Einzelvariante":"—");
       const input=document.createElement("input");input.type="number";input.min="1";input.max="1000000000000000";input.value=row.limit??"";input.setAttribute("aria-label","Preisgrenze für "+row.name);
       input.addEventListener("change",()=>{const value=Number(input.value),all=load();const target=all.find(r=>identity(r.id,r.variant)===identity(row.id,row.variant));if(target){const limit=input.value&&Number.isSafeInteger(value)&&value>0&&value<=1000000000000000?value:null;
         if(target.limit!==limit){target.limit=limit;target.lastAlert=null;save(all);}}render();});

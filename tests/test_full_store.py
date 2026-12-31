@@ -96,6 +96,20 @@ class FullStoreIntegration(unittest.TestCase):
         self.assertEqual(costs,{(20725,1):50,(20725,2):101,(20725,3):101})
         self.assertEqual(vendor,set())
 
+    def test_watchlist_bounded_historical_comparisons(self):
+        from auctionhouse.app import create_app
+        for offset,price in ((-8,90),(-6,120),(-3,150),(-1,180),(0,210)):
+            at=AT+timedelta(days=offset)
+            save_full_market(self.s,capture(at,at,at+timedelta(minutes=1),regular=price))
+        data=create_app(self.s).test_client().get("/api/v2/watchlist?ids=20725").json["items"][0]
+        self.assertEqual(data["market"],70)
+        self.assertEqual(data["previous24"],60)
+        self.assertEqual(data["previous7"],30)
+        self.assertEqual(data["trend24"],16.67)
+        self.assertEqual(data["trend7"],133.33)
+        self.assertEqual(data["samples"],3)
+        self.assertEqual(data["signal"],"insufficient")
+
     def test_live_read_portal_and_direct_recipe_revision(self):
         from auctionhouse.app import create_app
         from auctionhouse.db import connect,now
@@ -128,7 +142,12 @@ class FullStoreIntegration(unittest.TestCase):
             self.assertIn("data-item-tooltip",html,path)
             self.assertIn(description,html,path)
         self.assertIn("Materialkosten / Craft",client.get("/professions").get_data(as_text=True))
-        watch=client.get("/api/v2/watchlist?ids=20725").json["items"][0]
+        watch_response=client.get("/api/v2/watchlist?ids=20725").json
+        watch=watch_response["items"][0]
+        self.assertIsNotNone(watch_response["source_at"])
+        self.assertIsNone(watch["trend24"])
+        self.assertIsNone(watch["trend7"])
+        self.assertEqual(watch["signal"],"insufficient")
         self.assertEqual(watch["tooltip"]["lines"],["Fixture output description"])
         self.assertEqual(watch["quality"],"Rare")
         # SQL ranking exercises exact stack/commodity accounting on PostgreSQL.

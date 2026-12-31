@@ -380,10 +380,8 @@ def create_app(settings=None):
         with connect(s) as c:
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             full=market_read.snapshot(c,s)
-            # One batched query for browser-only price alerts.
-            rows=c.execute("""SELECT i.item_id,i.name_de,i.name_en,i.category,i.quality,i.tooltip,h.minimum,h.market,h.units FROM market_items i
-                LEFT JOIN full_market_item_history h ON i.item_id=h.item_id AND h.observation_id=%s
-                WHERE i.item_id=ANY(%s)""",(full["observation_id"] if full else 0,ids)).fetchall()
+            # Batched local-market prices and bounded historical comparisons.
+            rows=market_read.watchlist_rows(c,s,full,ids)
             variants={}
             if full and ids:
                 for v in c.execute("""SELECT item_id,variant_key,minimum_unit_price,buyable_units
@@ -391,7 +389,8 @@ def create_app(settings=None):
                     v["buyable_units"]=int(v["buyable_units"])
                     variants.setdefault(v["item_id"],[]).append(v)
             return jsonify(items=[{**r,"display_quality":item_quality(r),"quality_class":quality_class(item_quality(r)),"tooltip":{**(r["tooltip"] or {}),"lines":example_item_lines(r["item_id"],(r["tooltip"] or {}).get("lines",[]))},"units":int(r["units"] or 0),"variants":variants.get(r["item_id"],[])} for r in rows],
-                snapshot_id=full["id"] if full else None,fresh=market_read.fresh(full))
+                snapshot_id=full["id"] if full else None,fresh=market_read.fresh(full),
+                source_at=full["source_at"].isoformat() if full else None)
 
     @app.get("/watchlist")
     def watchlist():

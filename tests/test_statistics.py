@@ -1,5 +1,5 @@
 import unittest
-from auctionhouse.statistics import Offer,normalize,summarize,aggregate,fingerprint,signal,quantile
+from auctionhouse.statistics import Offer,normalize,summarize,aggregate,fingerprint,signal,quantile,change
 from auctionhouse.catalog import load_catalog
 
 class StatisticsTests(unittest.TestCase):
@@ -22,6 +22,14 @@ class StatisticsTests(unittest.TestCase):
         r=summarize([Offer(1,1,2,42,"auction")])
         self.assertIsNone(r["depth20"])
         self.assertEqual(signal({**r,"samples":30,"reference":100000}),"insufficient")
+    def test_temporal_change_and_sample_gates(self):
+        self.assertIsNone(change(None,100))
+        self.assertIsNone(change(100,None))
+        self.assertIsNone(change(100,0))
+        self.assertEqual(change(100,100),0)
+        self.assertEqual(signal({"market":100,"reference":100,"samples":4,"units":10}),"normal")
+        self.assertEqual(signal({"market":100,"reference":200,"samples":3,"units":10}),"insufficient")
+
     def test_normalization(self):
         regular={"auctions":[{"id":1,"item":{"id":10},"buyout":201,"quantity":2},{"id":2,"item":{"id":10},"bid":30,"quantity":1},
                              {"id":5,"item":{"id":15},"buyout":10,"quantity":1}]}
