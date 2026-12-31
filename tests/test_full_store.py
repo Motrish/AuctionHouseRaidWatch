@@ -160,8 +160,9 @@ class FullStoreIntegration(unittest.TestCase):
         from test_full_capture import actual,commodity,headers
         from auctionhouse.db import connect
         from auctionhouse.full_market_ai import generate,latest_report
-        for offset,price in ((-4,100),(-3,110),(-2,120),(-1,130),(0,70)):
-            at=AT+timedelta(days=offset)
+        # Repeated captures within an hour must not inflate samples.
+        for offset,minute,price in ((-4,0,100),(-3,0,110),(-2,0,120),(-1,0,130),(-1,10,140),(0,0,70)):
+            at=AT+timedelta(days=offset,minutes=minute)
             goods=commodity(price)
             goods["auctions"][0]["quantity"]=15
             save_full_market(self.s,make_capture(actual(),headers(at),at+timedelta(minutes=1),
@@ -175,9 +176,12 @@ class FullStoreIntegration(unittest.TestCase):
             rows=model.call_args.args[1]
             self.assertEqual([r["item_id"] for r in rows],[999999])
             self.assertEqual(rows[0]["signal"],"buy")
+            self.assertEqual(rows[0]["samples"],4)
+            self.assertEqual(rows[0]["reference"],110)
         with connect(s) as c:
             report=latest_report(c,s)
             self.assertEqual((report["selected_count"],report["eligible_count"]),(1,1))
+            self.assertEqual(report["payload"]["reference_sampling"],"hourly-latest-utc")
             self.assertEqual(c.execute("SELECT count(*) n FROM analyses").fetchone()["n"],0)
         self.assertIn("KI deaktiviert",generate(replace(s,ai_key="")))
         from auctionhouse.app import create_app
