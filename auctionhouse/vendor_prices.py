@@ -79,6 +79,9 @@ def _exact(rows, amount, vendor):
     # merchant packs. Retain the actual quantity bought, not just consumed.
     fill = []
     for need in range(amount + 1):
+        if vendor is None:
+            fill.append((costs[need],0,need) if need < len(costs) else None)
+            continue
         choices = []
         for k in range(min(need, len(costs) - 1) + 1):
             vc, vq = _vendor_fill(need - k, vendor)
@@ -87,9 +90,17 @@ def _exact(rows, amount, vendor):
     # Bounded 0/1 knapsack for regular stacks. Cap the state at target quantity;
     # overbuy is tracked separately for shopping lists and inventory reuse.
     book = {0: (0, 0, ())}
-    for idx, o in enumerate(rows):
-        if not o["quantity"] or o["route"] == "commodity":
-            continue
+    # A positive-cost optimum never needs more than ceil(target / stack size)
+    # identical-size stacks. Prune only dominated rows inside the bounded book.
+    groups={}
+    for idx,o in enumerate(rows):
+        if o["quantity"] and o["route"] != "commodity":
+            groups.setdefault(min(amount,o["quantity"]),[]).append((idx,o))
+    candidates=[]
+    for size,group in groups.items():
+        group.sort(key=lambda pair:(pair[1]["buyout_total"],pair[1]["quantity"],pair[0]))
+        candidates.extend(group[:(amount+size-1)//size])
+    for idx, o in sorted(candidates):
         for qty, (cost, actual, picks) in list(book.items()):
             if qty == amount:
                 continue
@@ -100,10 +111,15 @@ def _exact(rows, amount, vendor):
                 book[q] = candidate
     best, selection = None, None
     for qty, (cost, actual, picks) in book.items():
-        _, _, k = fill[amount - qty]
+        option=fill[amount - qty]
+        if option is None:
+            continue
+        _, _, k = option
         result = _result(amount, cost + costs[k], actual + k, [], vendor)
         if _better(result, best):
             best, selection = result, (picks,k)
+    if best is None:
+        return None
     picks, k = selection
     best["takes"] = [(idx, rows[idx]["quantity"]) for idx in picks]
     for idx, o in commodities:
@@ -116,7 +132,7 @@ def _exact(rows, amount, vendor):
     return best
 
 def _curve(rows, amount, vendor):
-    """Bounded prefix heuristic for very large quantities and AH-only plans."""
+    """Bounded prefix heuristic for very large quantities."""
     best = _result(amount, 0, 0, [], vendor)
     paid, bought, takes = 0, 0, []
     for idx, row in enumerate(rows):
@@ -159,6 +175,6 @@ def purchase_quote(rows, amount, vendor=None):
     """
     if amount <= 0:
         return _result(0,0,0,[],vendor)
-    if vendor and amount <= MAX_EXACT_QUANTITY:
+    if amount <= MAX_EXACT_QUANTITY:
         return _exact(rows,amount,vendor)
     return _curve(rows,amount,vendor)

@@ -1,3 +1,7 @@
+## 2.0.0rc18
+
+- Exact bounded whole-stack/commodity purchase selection up to 256 required units even when no merchant offer is verified. Reuse one bounded auction book per reagent item in ranking and profession portal; prune dominated equal-size stacks. Larger quantities retain the disclosed prefix heuristic. No market-wide optimization claim.
+
 ## 2.0.0rc17
 
 - Use the same bounded direct-purchase quote for the profession portal and crafting ranking, including whole merchant packs and complete auction stacks. Show vendor usage in profession rows and documented merchant learning-item offers on recipe detail pages. Preserve unavailable/unknown costs.

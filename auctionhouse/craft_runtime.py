@@ -183,7 +183,7 @@ def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum",vendor_
         return c.execute("""SELECT route,quantity,unit_price,buyout_total FROM full_market_offers
           WHERE observation_id=%s AND item_id=%s AND buyout_total IS NOT NULL
             AND variant_key IN (SELECT variant_key FROM full_market_variant_history WHERE observation_id=%s AND item_id=%s AND variant='{}')
-          ORDER BY ceil(buyout_total::numeric/quantity),auction_id LIMIT %s""",(sid,item,sid,item,MAX_OFFERS)).fetchall()
+          ORDER BY ceil(buyout_total::numeric/quantity),auction_id,route LIMIT %s""",(sid,item,sid,item,MAX_OFFERS)).fetchall()
     # Restrict alternative expansion to a bounded reachable graph.
     alternatives={}
     frontier={r["item_id"] for r in recipe.get("reagents") or []}
