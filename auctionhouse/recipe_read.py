@@ -1,4 +1,6 @@
 """Read-only direct Blizzard recipe portal queries."""
+from psycopg.types.json import Jsonb
+from .acquisition import recipe_source, recipe_source_entries, recipe_source_kinds
 from .recipe_sync import state
 from .craft_runtime import product
 from .market_read import PAGE_SIZE
@@ -15,7 +17,7 @@ def current(c):
 def list_recipes(c,run_id,args):
     try:
         page=max(1,min(100000,int(args.get("page") or 1)))
-        prof=max(0,int(args.get("profession") or 0))
+        prof=max(0,min(2147483647,int(args.get("profession") or 0)))
     except (ValueError,TypeError):
         page,prof=1,0
     q=str(args.get("q",""))[:100].strip()
@@ -33,11 +35,34 @@ def list_recipes(c,run_id,args):
         AND (%s='' OR (%s='new' AND prior.recipe_id IS NULL) OR (%s='changed' AND prior.digest<>r.digest))
         AND (NOT %s OR r.definition->>'name' IS NULL OR r.definition->'outputs'='{}'::jsonb OR
             r.definition->'crafted_quantity'='null'::jsonb OR r.definition->'reagents'='null'::jsonb)"""
+    output=args.get("output","")
+    if output=="item":
+        where+=" AND cardinality(r.output_ids)>0"
+    elif output=="no_item":
+        where+=" AND cardinality(r.output_ids)=0"
+    category=str(args.get("category",""))[:250]
+    if category:
+        where+=" AND EXISTS (SELECT 1 FROM jsonb_array_elements(r.definition->'memberships') m WHERE m->>'category'=%s AND (%s=0 OR m->>'profession_id'=%s::text))"
+        params+= (category,prof,prof)
+    source=args.get("source","")
+    if source=="unknown" or source in recipe_source_kinds():
+        # Match only curated exact spell or exact product+name where there is
+        # no spell; a mismatching known spell cannot inherit a source.
+        exists="""EXISTS (SELECT 1 FROM jsonb_to_recordset(%s::jsonb)
+            AS a(spell_id int, output_id int, names text[], kinds text[])
+            WHERE ((r.definition->>'spell_id'=a.spell_id::text AND
+                  (cardinality(r.output_ids)=0 OR a.output_id=ANY(r.output_ids)))
+               OR (r.definition->>'spell_id' IS NULL AND a.output_id=ANY(r.output_ids)
+                   AND r.definition->>'name'=ANY(a.names)))
+              AND (%s='unknown' OR %s=ANY(a.kinds)))"""
+        where+=" AND "+("NOT " if source=="unknown" else "")+exists
+        params+=(Jsonb(recipe_source_entries()),source,source)
     total=c.execute("SELECT count(*) AS n"+where,params).fetchone()["n"]
     records=c.execute("SELECT r.recipe_id,r.definition,CASE WHEN prior.recipe_id IS NULL THEN 'new' WHEN prior.digest<>r.digest THEN 'changed' ELSE 'unchanged' END AS revision_status"+where+" ORDER BY lower(coalesce(r.definition->>'name','')),r.recipe_id LIMIT %s OFFSET %s",
                      (*params,PAGE_SIZE,(page-1)*PAGE_SIZE)).fetchall()
     for r in records:
         r["product"]=product(r["definition"])
+        r["source_kinds"]=sorted({source["kind"] for source in recipe_source(r["definition"])["sources"]})
     return records,total,page,prof
 
 def by_item(c,run_id,item_id):

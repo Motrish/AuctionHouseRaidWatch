@@ -68,9 +68,12 @@ def page(c,s,shot,args):
     quality=str(args.get("quality",""))[:100]
     try:
         index=max(1,min(100000,int(args.get("page",1))))
-        min_price=max(0,min(10**15,int(args.get("min_price") or 0)))
-        max_price=max(0,min(10**15,int(args.get("max_price") or 10**15)))
-        min_units=max(0,min(10**15,int(args.get("min_units") or 0)))
+        min_price=int(args.get("min_price") or 0)
+        max_price=int(args["max_price"]) if args.get("max_price") not in (None,"") else None
+        min_units=int(args.get("min_units") or 0)
+        if not 0<=min_price<=10**15 or not 0<=min_units<=10**15 or (
+                max_price is not None and not min_price<=max_price<=10**15):
+            raise ValueError()
         selected=int(args.get("item") or 0)
     except (TypeError,ValueError):
         raise ValueError("Invalid market filter") from None
@@ -83,10 +86,15 @@ def page(c,s,shot,args):
              "(%s='' OR coalesce(i.category,'Unbekannt')=%s)",
              "(%s='' OR coalesce(i.quality,'Unbekannt')=%s)",
              "(%s=0 OR i.item_id=%s)",
-             "(%s=0 OR h.minimum>=%s)","(%s=1000000000000000 OR h.minimum<=%s)",
+             "(%s=0 OR h.minimum>=%s)","(%s::bigint IS NULL OR h.minimum<=%s)",
              "(%s=0 OR h.units>=%s)"]
     params=(q,q,pattern,pattern,category,category,quality,quality,selected,selected,
             min_price,min_price,max_price,max_price,min_units,min_units)
+    availability=args.get("availability","")
+    if availability=="buyable":
+        clauses.append("h.minimum IS NOT NULL AND h.units>0")
+    elif availability=="not_buyable":
+        clauses.append("(h.minimum IS NULL OR coalesce(h.units,0)=0)")
     where=" WHERE "+" AND ".join(clauses)
     sid=shot["observation_id"]
     total=c.execute("SELECT count(*) AS n "+BASE+where,(sid,*params)).fetchone()["n"]
