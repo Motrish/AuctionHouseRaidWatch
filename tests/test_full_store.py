@@ -129,6 +129,14 @@ class FullStoreIntegration(unittest.TestCase):
         market=client.get("/api/v2/items?q=20725").json
         self.assertEqual(market["total"],1)
         self.assertEqual(market["items"][0]["minimum"],34)
+        for query,expected in (("availability=buyable",1),("availability=not_buyable",0),
+                               ("max_price=0",0),("min_price=34&max_price=34",1)):
+            self.assertEqual(client.get("/api/v2/items?q=20725&"+query).json["total"],expected)
+        self.assertEqual(client.get("/api/v2/items?min_price=100&max_price=50").status_code,400)
+        for query,expected in (("output=item",1),("output=no_item",0),("source=unknown",1),
+                               ("source=Drop",0),("category=Fixture&profession=1",1),
+                               ("category=Wrong",0)):
+            self.assertEqual(client.get("/api/v2/recipes?"+query).json["total"],expected)
         self.assertEqual(client.get("/api/v2/items/20725").json["offers"][0]["buyout_total"],101)
         recipe=client.get("/api/v2/recipes/98765?quantity=1").json
         self.assertEqual(recipe["calculation"]["recipe_run_id"],run)

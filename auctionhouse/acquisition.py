@@ -51,3 +51,18 @@ def recipe_source(definition):
     item = match["learning_item_id"] if match else None
     return {"link": link, "exact_spell": valid_id(spell), "learning_item": item,
             "sources": item_sources(item)}
+
+
+def recipe_source_entries():
+    """Compact local source descriptors for the portal's SQL filter.
+
+    Uses exactly the same spell/output/name checks as recipe_source().
+    """
+    return [{"spell_id":int(spell),"output_id":entry["output_id"],
+             "names":entry["names"],
+             "kinds":sorted({source["kind"] for source in item_sources(entry["learning_item_id"])})}
+            for spell,entry in DATA["recipes"].items() if item_sources(entry["learning_item_id"])]
+
+
+def recipe_source_kinds():
+    return sorted({kind for entry in recipe_source_entries() for kind in entry["kinds"]})

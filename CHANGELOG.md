@@ -1,3 +1,19 @@
+## 2.0.0rc13
+
+- Bound optional AI provider failures using worker-local backoff for network failures, rate limits and authorization errors, respecting Retry-After. Market and recipe imports remain independent; provider availability is not asserted.
+
+## 2.0.0rc12
+
+- Exclude quarantined recipes from direct and recursive crafting plans. Use validated unmodified output variants and quantity-weighted market median. Local watchlist refresh preserves changed or removed rules, prevents duplicate alerts and ignores stale or invalid responses.
+
+## 2.0.0rc11
+
+- Profession portal filters for recipe category, item output and locally documented learning sources; availability and validated price ranges in market search, with filter-preserving pagination. Skill filters and broader source coverage remain open.
+
+## 2.0.0rc10
+
+- Bounded transient Blizzard recipe GET retries with Retry-After and shared attempt budget; additional official second-locale repair of missing recipe fields. Preserve last published catalog on persistent failures. No claim of full game coverage.
+
 ## 2.0.0rc9
 
 - One compact, clickable recipe row in Crafting & Gewinn, retaining the recipe tooltip and using the product rarity when confirmed. Shared item/recipe quality colors in both themes across local tooltips, list/detail pages, material trees and watchlist. Unknown qualities stay neutral; no data import or calculation changes.
