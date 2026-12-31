@@ -112,6 +112,46 @@ def recipe_record(doc, ident, locale):
     return result
 
 
+def partial_recipe_record(doc, ident, locale):
+    """Retain independently validated fields of an exact API resource.
+
+    The quarantine flag always stays set until a valid second-locale response
+    supplies consistent mechanics. Never infer output, reagent count or yield.
+    """
+    base = {"id": ident}
+    record = recipe_record(base, ident, locale)
+    reasons = []
+    if doc is None:
+        reasons.append("resource_404")
+    else:
+        if type(doc.get("id")) is not int or doc["id"] != ident:
+            raise ValueError("Unexpected recipe identity")
+        groups = (
+            ("name", ("name",)), ("spell_id", ("spell",)),
+            ("outputs", ("crafted_item", "alliance_crafted_item", "horde_crafted_item")),
+            ("crafted_quantity", ("crafted_quantity",)), ("reagents", ("reagents",)),
+        )
+        item_names = {}
+        for field, keys in groups:
+            fragment = {**base, **{k: doc[k] for k in keys if k in doc}}
+            try:
+                valid = recipe_record(fragment, ident, locale)
+            except ValueError:
+                reasons.append("invalid_" + field)
+                continue
+            record[field] = valid[field]
+            item_names.update(valid.get("item_names", {}))
+        record["unmapped_fields"] = sorted(set(doc) - {"_links", "id", "name", "spell", "media",
+            "crafted_item", "alliance_crafted_item", "horde_crafted_item", "crafted_quantity", "reagents"})
+        if explicit_cooldown(doc.get("cooldown")):
+            record["cooldown_limited"] = True
+        if item_names:
+            record["item_names"] = item_names
+    record["mechanics_issue"] = True
+    record["mechanics_issue_reasons"] = reasons or ["invalid_mechanics"]
+    return record
+
+
 def capture(client, *, approved=False, locale="en_GB", request_budget=5000, interval=0.25, observer=None, allow_partial=False, workers=1, fallback_budget=0):
     """Enumerate official index, profession, skill-tier, recipe GETs.
 
@@ -253,15 +293,7 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
                 record=recipe_record(doc,rid,locale)
             except ValueError:
                 if not allow_partial: raise
-                # A verified resource identity is still an API recipe. Unknown
-                # mechanics must not be used by the calculator.
-                try: label=name(doc.get("name"),locale) if doc else None
-                except ValueError: label=None
-                record={"blizzard_recipe_id":rid,"spell_id":None,
-                        "name":label,"outputs":{},
-                        "crafted_quantity":None,"reagents":None,"unmapped_fields":[],
-                        "mechanics_issue":True}
-                record["mechanics_issue"]=True
+                record=partial_recipe_record(doc,rid,locale)
             if allow_partial:
                 # Missing output is normal for some enchant/services; explicitly
                 # track incomplete economics without inventing fields.
@@ -312,6 +344,8 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
                 keys=("spell_id","outputs","crafted_quantity","reagents")
                 if any(original.get(k) is not None and original.get(k)!={} and other.get(k) is not None
                        and other.get(k)!={} and original[k]!=other[k] for k in keys):
+                    if original.get("mechanics_issue"):
+                        original["mechanics_issue_reasons"]=sorted(set(original.get("mechanics_issue_reasons",[])) | {"locale_conflict"})
                     return
                 if not original.get("name") and other.get("name"):
                     original["name"]=other["name"]
@@ -324,6 +358,7 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
                 if other.get("cooldown_limited") is True: original["cooldown_limited"]=True
                 if original.get("mechanics_issue") and other["reagents"] is not None and other["outputs"] and other["crafted_quantity"] is not None:
                     original.pop("mechanics_issue",None)
+                    original.pop("mechanics_issue_reasons",None)
                 # Do not store alternate language item names under the primary locale.
                 missing=[k for k in ("name","crafted_quantity","reagents") if original[k] is None]
                 if not original["outputs"]: missing.append("outputs")

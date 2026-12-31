@@ -48,6 +48,56 @@ def quote(recipe,prices,costs,fee_bps,*,current):
                   status="profitable" if profit>0 else "unprofitable")
     return result
 
+def direct_purchase_costs(c,shot,pairs,vendor_lookup=vendor_offer):
+    """Reusable bounded one-craft quotes for the ranking and profession portal."""
+    costs={}; vendor_used=set()
+    if not shot:
+        return costs,vendor_used
+    sid=shot["observation_id"]
+    if pairs:
+        # One indexed lookup per distinct reagent + amount, not per recipe.
+        # Pay the full auction stack; commodities can be bought individually.
+        results=c.execute("""WITH needs AS (
+            SELECT * FROM unnest(%s::integer[],%s::bigint[]) AS n(item_id,amount)
+          )
+          SELECT n.item_id,n.amount, q.cost FROM needs n CROSS JOIN LATERAL (
+            SELECT CASE WHEN sum(quantity)>=n.amount THEN sum(
+                CASE WHEN route='commodity' THEN least(quantity,n.amount-prior)*unit_price::numeric
+                     ELSE buyout_total::numeric END) END AS cost
+            FROM (
+              SELECT b.*,coalesce(sum(quantity) OVER (
+                ORDER BY effective,auction_id,route ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS prior
+              FROM (
+                SELECT o.route,o.auction_id,o.quantity,o.buyout_total,o.unit_price,ceil(o.buyout_total::numeric/o.quantity) AS effective
+                FROM full_market_offers o JOIN full_market_variant_history v USING(observation_id,item_id,variant_key)
+                WHERE o.observation_id=%s AND o.item_id=n.item_id AND o.buyout_total IS NOT NULL AND v.variant='{}'
+                ORDER BY effective,o.auction_id,o.route LIMIT %s
+              ) b
+            ) curve WHERE prior<n.amount
+          ) q WHERE q.cost IS NOT NULL""",([i for i,_ in pairs],[q for _,q in pairs],sid,MAX_OFFERS)).fetchall()
+        costs={(r["item_id"],r["amount"]):int(r["cost"]) for r in results}
+        # Only known unrestricted vendor materials need the mixed quote.
+        vendors={i:vendor_lookup(i) for i in {i for i,_ in pairs} if vendor_lookup}
+        vendors={i:o for i,o in vendors.items() if o}
+        if vendors:
+            books={i:[] for i in vendors}
+            offers=c.execute("""SELECT n.item_id,b.route,b.quantity,b.unit_price,b.buyout_total
+                FROM unnest(%s::integer[]) AS n(item_id) CROSS JOIN LATERAL (
+                SELECT o.route,o.quantity,o.unit_price,o.buyout_total,o.auction_id,ceil(o.buyout_total::numeric/o.quantity) AS effective
+                FROM full_market_offers o JOIN full_market_variant_history v USING(observation_id,item_id,variant_key)
+                WHERE o.observation_id=%s AND o.item_id=n.item_id AND o.buyout_total IS NOT NULL AND v.variant='{}'
+                ORDER BY ceil(o.buyout_total::numeric/o.quantity),o.auction_id,o.route LIMIT %s
+                ) b ORDER BY n.item_id,b.effective,b.auction_id,b.route""",(list(vendors),sid,MAX_OFFERS)).fetchall()
+            for o in offers:
+                books[o["item_id"]].append(o)
+            for i,q in pairs:
+                if i in vendors:
+                    mixed=purchase_quote(books[i],q,vendors[i])
+                    costs[i,q]=mixed["cost"]
+                    if mixed["vendor_quantity"]:
+                        vendor_used.add((i,q))
+    return costs,vendor_used
+
 def opportunities(c,run,shot,args,fee_bps,vendor_lookup=vendor_offer):
     page=max(1,min(100000,int(args.get("page") or 1)))
     prof=max(0,min(2147483647,int(args.get("profession") or 0)))
@@ -77,48 +127,7 @@ def opportunities(c,run,shot,args,fee_bps,vendor_lookup=vendor_offer):
         prices={r["item_id"]:(r["minimum_unit_price"],int(r["buyable_units"])) for r in c.execute("""
             SELECT item_id,minimum_unit_price,buyable_units FROM full_market_variant_history WHERE observation_id=%s
                AND variant='{}' AND item_id=ANY(%s) AND minimum_unit_price IS NOT NULL""",(sid,list(ids)))}
-        if pairs:
-            # One indexed lookup per distinct reagent + amount, not per recipe.
-            # Pay the full auction stack; commodities can be bought individually.
-            results=c.execute("""WITH needs AS (
-                SELECT * FROM unnest(%s::integer[],%s::bigint[]) AS n(item_id,amount)
-              )
-              SELECT n.item_id,n.amount, q.cost FROM needs n CROSS JOIN LATERAL (
-                SELECT CASE WHEN sum(quantity)>=n.amount THEN sum(
-                    CASE WHEN route='commodity' THEN least(quantity,n.amount-prior)*unit_price::numeric
-                         ELSE buyout_total::numeric END) END AS cost
-                FROM (
-                  SELECT b.*,coalesce(sum(quantity) OVER (
-                    ORDER BY effective,auction_id,route ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS prior
-                  FROM (
-                    SELECT o.route,o.auction_id,o.quantity,o.buyout_total,o.unit_price,ceil(o.buyout_total::numeric/o.quantity) AS effective
-                    FROM full_market_offers o JOIN full_market_variant_history v USING(observation_id,item_id,variant_key)
-                    WHERE o.observation_id=%s AND o.item_id=n.item_id AND o.buyout_total IS NOT NULL AND v.variant='{}'
-                    ORDER BY effective,o.auction_id,o.route LIMIT %s
-                  ) b
-                ) curve WHERE prior<n.amount
-              ) q WHERE q.cost IS NOT NULL""",([i for i,_ in pairs],[q for _,q in pairs],sid,MAX_OFFERS)).fetchall()
-            costs={(r["item_id"],r["amount"]):int(r["cost"]) for r in results}
-            # Only known unrestricted vendor materials need the mixed quote.
-            vendors={i:vendor_lookup(i) for i in {i for i,_ in pairs} if vendor_lookup}
-            vendors={i:o for i,o in vendors.items() if o}
-            if vendors:
-                books={i:[] for i in vendors}
-                offers=c.execute("""SELECT n.item_id,b.route,b.quantity,b.unit_price,b.buyout_total
-                    FROM unnest(%s::integer[]) AS n(item_id) CROSS JOIN LATERAL (
-                    SELECT o.route,o.quantity,o.unit_price,o.buyout_total,o.auction_id,ceil(o.buyout_total::numeric/o.quantity) AS effective
-                    FROM full_market_offers o JOIN full_market_variant_history v USING(observation_id,item_id,variant_key)
-                    WHERE o.observation_id=%s AND o.item_id=n.item_id AND o.buyout_total IS NOT NULL AND v.variant='{}'
-                    ORDER BY ceil(o.buyout_total::numeric/o.quantity),o.auction_id,o.route LIMIT %s
-                    ) b ORDER BY n.item_id,b.effective,b.auction_id,b.route""",(list(vendors),sid,MAX_OFFERS)).fetchall()
-                for o in offers:
-                    books[o["item_id"]].append(o)
-                for i,q in pairs:
-                    if i in vendors:
-                        mixed=purchase_quote(books[i],q,vendors[i])
-                        costs[i,q]=mixed["cost"]
-                        if mixed["vendor_quantity"]:
-                            vendor_used.add((i,q))
+        costs,vendor_used=direct_purchase_costs(c,shot,pairs,vendor_lookup)
     rows=[]
     for r in records:
         d=r["definition"]; item=product(d); info=names.get(item,{})
