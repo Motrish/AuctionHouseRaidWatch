@@ -10,6 +10,7 @@ from .blizzard import Blizzard
 from .market_runtime import capture_runtime, refresh_market_metadata
 from .recipe_visuals import refresh_recipe_visuals
 from .ai import market_report, require_provider_ready
+from .full_market_ai import generate as full_market_report
 from .news import forum_posts,hotfix_post,reconcile_news
 from .events import process_news,process_checks
 from .http import TransportError
@@ -27,6 +28,8 @@ def features(row):
     return {k:row.get(k) for k in ("item_id","name","market","reference","delta","samples","units","minimum","cheap_units","p10","p90","signal","craft_cost","craft_saving","craft_status")}
 
 def report(s,catalog):
+    if s.full_market_enabled:
+        return full_market_report(s)
     if not s.ai_enabled:
         return "KI deaktiviert: "+s.ai_issue
     with connect(s) as c:

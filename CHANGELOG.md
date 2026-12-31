@@ -1,3 +1,7 @@
+## 2.0.0rc21
+
+- Optional AI reports now select from the direct full-market observation, not the legacy tracked catalog, and retain separate immutable snapshot/model history. At most 30 candidates with sufficient history and quantity per report; no call without fresh data or for already interpreted observation/model. Historical reports remain clearly identified. Bound input size before spending quota; safe fixed transport failure categories improve diagnosis without exposing connection details.
+
 ## 2.0.0rc20
 
 - Browser-local watchlist: show source timestamp, market median, bounded 24h/7d comparison, reference deviation, sample count and signal. Hide temporal comparisons on stale data or exact-variant rows, preserve exact per-variant prices and alarm isolation. Verify missing-history, same-price, network failure and favorite reload behavior.
