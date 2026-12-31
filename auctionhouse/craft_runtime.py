@@ -2,6 +2,7 @@
 from copy import deepcopy
 from math import ceil
 from .market_read import fresh
+from .craft_constraints import restricted, with_visual_cooldown
 
 MAX_ITEMS=80
 MAX_OFFERS=250
@@ -21,6 +22,11 @@ def yield_min(recipe):
 def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=500, price=None, is_fresh=False):
     if type(quantity) is not int or not 1<=quantity<=10000 or mode not in {"buy","best"} or not 0<=fee_bps<=10000:
         raise ValueError("Invalid craft request")
+    root_restricted=restricted(recipe)
+    root_yield=yield_min(recipe)
+    if root_restricted and (not root_yield or quantity>root_yield):
+        return {"complete":False,"cooldown_restricted":True,
+                "reason":"Abklingzeit/Transmutation: nur ein Craft pro Berechnung, sofern der Cooldown bereit ist."}
     visits=[0]
     cache={}
     def inventory(item):
@@ -67,6 +73,8 @@ def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=
         if r.get("mechanics_issue") or not qty or not r.get("reagents") or not output or output in ancestors or level>MAX_DEPTH:
             return None
         batches=ceil(amount/qty)
+        if restricted(r) and (level>0 or batches>1):
+            return None
         if batches>10000:
             return None
         children=[]
@@ -96,6 +104,8 @@ def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=
             options.append((node,direct))
         if mode=="best" and level<=MAX_DEPTH and item not in ancestors:
             for r in alternatives.get(item,[])[:5]:
+                if restricted(r):
+                    continue  # cooldown availability and opportunity cost are unknown
                 trial=deepcopy(state)
                 # Reuse both overbought and previously crafted material first.
                 use=min(amount,trial["stock"].get(item,0))
@@ -117,17 +127,20 @@ def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=
     state={"stock":{},"book":{},"purchases":{}}
     node=craft(recipe,quantity,state,set(),0)
     if node is None:
-        return {"complete":False,"reason":"Unbekannte Rezeptmechanik oder nicht genügend Angebote innerhalb des Rechenlimits"}
+        return {"complete":False,"cooldown_restricted":root_restricted,
+                "reason":"Unbekannte Rezeptmechanik oder nicht genügend AH-Angebote. Transmutationen und Rezepte mit Abklingzeit werden nicht automatisch als Zwischenprodukte hergestellt."}
     cost=node["cost"]
     units=node["produced"]
     gross=price*units if price is not None and is_fresh else None
     net=gross*(10000-fee_bps)//10000 if gross is not None else None
     return {"complete":True,"tree":node,"purchases":list(state["purchases"].values()),
             "surplus":{i:q for i,q in state["stock"].items() if q},"cost":cost,"produced":units,
-            "unit_cost":(cost+units-1)//units,"gross":gross,"net":net,"profit":net-cost if net is not None else None,
+            "unit_cost":(cost+units-1)//units,"gross":gross,"net":net,"profit":net-cost if net is not None and not root_restricted else None,
+            "cooldown_restricted":root_restricted,
+            "conditional_profit":net-cost if net is not None and root_restricted else None,
             "fee_bps":fee_bps,"break_even":(cost*10000+(10000-fee_bps)*units-1)//((10000-fee_bps)*units) if fee_bps<10000 else None,
-            "roi":round((net-cost)/cost*100,2) if net is not None and cost else None,
-            "margin":round((net-cost)/net*100,2) if net else None,"fresh":is_fresh}
+            "roi":round((net-cost)/cost*100,2) if net is not None and cost and not root_restricted else None,
+            "margin":round((net-cost)/net*100,2) if net and not root_restricted else None,"fresh":is_fresh}
 
 
 
@@ -161,6 +174,9 @@ def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum"):
         return {"complete":False,"reason":"Kein vollständiger Marktsnapshot verfügbar"}
     # One repeatable-read transaction should be held by the HTTP caller. No upstream calls.
     sid=shot["observation_id"]
+    visual=c.execute("SELECT lines FROM blizzard_recipe_visuals WHERE recipe_id=%s",
+                     (recipe["blizzard_recipe_id"],)).fetchone()
+    recipe=with_visual_cooldown(recipe,visual.get("lines") if visual else None)
     def lookup(item):
         return c.execute("""SELECT route,quantity,unit_price,buyout_total FROM full_market_offers
           WHERE observation_id=%s AND item_id=%s AND buyout_total IS NOT NULL
@@ -178,13 +194,16 @@ def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum"):
             if len(seen|frontier)>MAX_ITEMS:
                 return {"complete":False,"reason":"Materialgraph zu groß"}
             seen|=frontier
-            rows=c.execute("""SELECT definition FROM blizzard_recipe_records WHERE run_id=%s AND output_ids && %s::integer[]
-                    ORDER BY recipe_id LIMIT 501""",(run_id,list(frontier))).fetchall()
+            rows=c.execute("""SELECT r.definition,v.lines AS visual_lines FROM blizzard_recipe_records r
+                    LEFT JOIN blizzard_recipe_visuals v USING(recipe_id)
+                    WHERE r.run_id=%s AND r.output_ids && %s::integer[]
+                    ORDER BY r.recipe_id LIMIT 501""",(run_id,list(frontier))).fetchall()
             if len(rows)>500:
                 return {"complete":False,"reason":"Zu viele Rezeptvarianten"}
             frontier=set()
             for row in rows:
-                r=row["definition"]; item=product(r)
+                r=with_visual_cooldown(row["definition"],row.get("visual_lines")); item=product(r)
+                if restricted(r): continue
                 if item in seen and not r.get("mechanics_issue"):
                     alternatives.setdefault(item,[]).append(r)
                     frontier.update(m["item_id"] for m in r.get("reagents") or [])

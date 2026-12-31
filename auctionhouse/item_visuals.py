@@ -129,10 +129,19 @@ def tooltip_metadata(doc,locale,include_recipe=True):
         result["teaches_item_id"]=learned
     if include_recipe and recipe:
         crafted=_object(recipe.get("item")); crafted_name=localized_text(crafted.get("name"),locale)
+        # Keep structured preview separate for recipe cards while retaining the
+        # legacy flat tooltip for standalone item pages and existing consumers.
+        header=list(lines)
         if crafted_name: add("Ergebnis: "+crafted_name)
+        preview_lines=[]
         if crafted:
             # Preview only: no recursive recipe graph or new recipe definitions.
-            for line in tooltip_metadata({"preview_item":crafted},locale,False)["lines"]: add(line)
+            preview_lines=tooltip_metadata({"preview_item":crafted},locale,False)["lines"]
+            for line in preview_lines: add(line)
+        if crafted_name or preview_lines:
+            result["recipe_header_lines"]=header
+            result["recipe_preview"]={"item_id":learned if type(learned) is int and learned>0 else None,
+                                      "name":crafted_name,"lines":preview_lines}
         reagent_display=localized_text(recipe.get("reagents_display_string"),locale)
         if reagent_display: add(reagent_display)
         else:

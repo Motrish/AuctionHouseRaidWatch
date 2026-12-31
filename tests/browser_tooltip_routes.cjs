@@ -38,7 +38,12 @@ const assert=require('node:assert/strict');
       assert.ok(text.includes(phrase),text);
       assert.equal(await tooltip.locator('img').getAttribute('src'),expectedIcon);
       await checkColor(target,id===98765?'rare':'unknown');
-      if(id===98765)assert.ok(text.includes('Ergebnisitem: Rare'),text);
+      if(id===98765){
+        assert.ok(text.includes('Ergebnisitem: Rare'),text);
+        assert.equal(await tooltip.locator('.tooltip-result').count(),1);
+        assert.ok((await tooltip.locator('.tooltip-result').innerText()).includes('Lokale Beschreibung'));
+        assert.notEqual(await tooltip.locator('.tooltip-result').evaluate(e=>getComputedStyle(e).borderTopStyle),'none');
+      }else assert.equal(await tooltip.locator('.tooltip-result').count(),0);
       await page.keyboard.press('Escape');
     }
     await page.goto(base+'/crafting?status=all');

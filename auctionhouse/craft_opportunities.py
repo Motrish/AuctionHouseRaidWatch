@@ -5,6 +5,7 @@ stacks, commodity quantities, known minimum yield and configurable AH fee.
 No external calls or database writes on page load.
 """
 from .craft_runtime import product,yield_min,MAX_OFFERS
+from .craft_constraints import restricted, with_visual_cooldown
 from .market_read import PAGE_SIZE,fresh
 
 SORTS={
@@ -20,9 +21,10 @@ def quote(recipe,prices,costs,fee_bps,*,current):
     count=yield_min(recipe)
     reagents=recipe.get("reagents")
     price,units=prices.get(item,(None,0))
-    result={"product":item,"yield":count,"price":price,"units":units,"cost":None,
+    cooldown=restricted(recipe)
+    result={"cooldown_restricted":cooldown,"product":item,"yield":count,"price":price,"units":units,"cost":None,
             "unit_cost":None,"gross":None,"net":None,"profit":None,"roi":None,
-            "status":"unknown"}
+            "conditional_profit":None,"status":"unknown"}
     if recipe.get("mechanics_issue") or not item or not count or not reagents:
         return result
     amounts=[costs.get((m["item_id"],m["quantity"])) for m in reagents]
@@ -37,6 +39,9 @@ def quote(recipe,prices,costs,fee_bps,*,current):
         return result
     gross=price*count
     net=gross*(10000-fee_bps)//10000
+    if cooldown:
+        result.update(gross=gross,net=net,conditional_profit=net-cost,status="cooldown")
+        return result
     profit=net-cost
     result.update(gross=gross,net=net,profit=profit,roi=round(profit/cost*100,2) if cost else None,
                   status="profitable" if profit>0 else "unprofitable")
@@ -46,14 +51,15 @@ def opportunities(c,run,shot,args,fee_bps):
     page=max(1,min(100000,int(args.get("page") or 1)))
     prof=max(0,min(2147483647,int(args.get("profession") or 0)))
     status=args.get("status","profitable")
-    if status not in {"all","profitable","unprofitable","incomplete"}: status="profitable"
+    if status not in {"all","profitable","unprofitable","incomplete","cooldown"}: status="profitable"
     sort=args.get("sort","profit")
     if sort not in SORTS: sort="profit"
     query=str(args.get("q",""))[:100].strip().casefold()
     if not run:
         return [],0,page,prof,status,sort
-    records=c.execute("""SELECT recipe_id,definition FROM blizzard_recipe_records
-      WHERE run_id=%s AND (%s=0 OR %s=ANY(profession_ids)) ORDER BY recipe_id LIMIT 10000""",(run["id"],prof,prof)).fetchall()
+    records=c.execute("""SELECT r.recipe_id,r.definition,v.lines AS visual_lines FROM blizzard_recipe_records r
+      LEFT JOIN blizzard_recipe_visuals v USING(recipe_id)
+      WHERE r.run_id=%s AND (%s=0 OR %s=ANY(r.profession_ids)) ORDER BY r.recipe_id LIMIT 10000""",(run["id"],prof,prof)).fetchall()
     ids={product(r["definition"]) for r in records}
     ids.discard(None)
     names={r["item_id"]:r for r in c.execute("SELECT item_id,name_de,name_en FROM market_items WHERE item_id=ANY(%s)",(list(ids),))}
@@ -95,13 +101,13 @@ def opportunities(c,run,shot,args,fee_bps):
     rows=[]
     for r in records:
         d=r["definition"]; item=product(d); info=names.get(item,{})
-        result=quote(d,prices,costs,fee_bps,current=fresh(shot))
+        result=quote(with_visual_cooldown(d,r.get("visual_lines")),prices,costs,fee_bps,current=fresh(shot))
         result.update(recipe_id=r["recipe_id"],definition=d,name=label(r),recipe_name=d.get("name"),
                       product_name=info.get("name_de") or info.get("name_en") or (f"Item #{item}" if item else None),
                       memberships=d["memberships"])
-        if status=="all" or result["status"]==status or (status=="incomplete" and result["status"] not in {"profitable","unprofitable"}):
+        if status=="all" or result["status"]==status or (status=="cooldown" and result["cooldown_restricted"]) or (status=="incomplete" and result["status"] not in {"profitable","unprofitable"}):
             rows.append(result)
-    key=SORTS[sort]
+    key=(lambda r:r["conditional_profit"]) if status=="cooldown" and sort=="profit" else SORTS[sort]
     rows.sort(key=lambda r:(key(r) is not None,key(r) if key(r) is not None else 0,-r["recipe_id"]),reverse=True)
     total=len(rows)
     return rows[(page-1)*PAGE_SIZE:page*PAGE_SIZE],total,page,prof,status,sort

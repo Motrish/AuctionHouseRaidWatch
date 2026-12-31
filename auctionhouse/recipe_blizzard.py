@@ -13,6 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 
+from .craft_constraints import explicit_cooldown
 from .blizzard import Blizzard
 from .http import TransportError
 from .recipe_api_probe import ProbeSettings, ids_from
@@ -103,6 +104,7 @@ def recipe_record(doc, ident, locale):
                                 "crafted_item", "alliance_crafted_item", "horde_crafted_item",
                                 "crafted_quantity", "reagents"}),
     }
+    if explicit_cooldown(doc.get("cooldown")): result["cooldown_limited"]=True
     if item_names: result["item_names"]=item_names
     return result
 

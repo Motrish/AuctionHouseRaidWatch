@@ -72,3 +72,8 @@
 .tooltip-effect{color:#67d96d}.item-tooltip{max-width:min(420px,calc(100vw - 20px));font-size:13px;overflow:auto;scrollbar-width:thin}.item-tooltip p{margin:4px 0}.tooltip-heading{margin-bottom:5px}
 
 .item-tooltip{pointer-events:auto}
+
+/* A recipe's single crafted item is visually distinct from learning requirements. */
+.tooltip-result{border:1px solid var(--gold);border-radius:7px;background:var(--inset);padding:9px;margin:9px 0}
+.tooltip-result>.tooltip-meta{margin:0 0 6px}
+.tooltip-result .tooltip-heading{margin-bottom:6px}
