@@ -1,3 +1,7 @@
+## 2.0.0rc22
+
+- Direct recipe coverage diagnostic compares API-indexed and published IDs per profession, lists missing fields, quarantined recipe IDs and referenced item API gaps; source build and game-wide completeness remain explicitly unknown. Atomic publication audit records exact added/changed/missing IDs, including catalog reuse. Recover an abandoned running marker only after acquiring the exclusive database lock and waiting at least five minutes from the previous start; never bypass persisted rate-limit deadlines.
+
 ## 2.0.0rc21
 
 - Optional AI reports now select from the direct full-market observation, not the legacy tracked catalog, and retain separate immutable snapshot/model history. At most 30 candidates with sufficient history and quantity per report; no call without fresh data or for already interpreted observation/model. Historical reports remain clearly identified. Bound input size before spending quota; safe fixed transport failure categories improve diagnosis without exposing connection details.

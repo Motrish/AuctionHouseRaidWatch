@@ -271,6 +271,7 @@ def capture(client, *, approved=False, locale="en_GB", request_budget=5000, inte
                     for rid in ids:
                         memberships.setdefault(rid,[]).append({"profession_id":pid,"skill_tier_id":tid,"category":label})
                 entry["tiers"].append(tier_entry)
+            entry["inventory_status"]="partial" if pid in incomplete_professions else "enumerated"
             inventory.append(entry)
         if not memberships:
             raise ValueError("No API recipes found; no complete export")
