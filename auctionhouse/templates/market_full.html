@@ -10,7 +10,7 @@
 <label>Sortierung<select name="sort">{% for k,v in [('units','Menge'),('name','Name'),('price','Sofortkauf ↑'),('price_desc','Sofortkauf ↓'),('market','Marktwert'),('new','Neu entdeckt')] %}<option value="{{k}}" {{'selected' if request.args.get('sort','units')==k}}>{{v}}</option>{% endfor %}</select></label>
 <label>Min. Preis (Kupfer)<input type="number" name="min_price" min="0" value="{{request.args.get('min_price','')}}"></label>
 <label>Max. Preis (Kupfer)<input type="number" name="max_price" min="0" value="{{request.args.get('max_price','')}}"></label>
-<label>Min. Menge<input type="number" name="min_units" min="0" value="{{request.args.get('min_units','')}}"></label><button>Filtern</button><a href="{{url_for('items')}}">Zurücksetzen</a>
+<label>Verfügbarkeit<select name="availability"><option value="">Alle</option><option value="buyable" {{'selected' if request.args.get('availability')=='buyable'}}>Sofortkauf vorhanden</option><option value="not_buyable" {{'selected' if request.args.get('availability')=='not_buyable'}}>Kein Sofortkauf im Snapshot</option></select></label><label>Min. Menge<input type="number" name="min_units" min="0" value="{{request.args.get('min_units','')}}"></label><button>Filtern</button><a href="{{url_for('items')}}">Zurücksetzen</a>
 </form></section>
 <section class="panel"><div class="section-head"><h2>{{total}} Gegenstände</h2><small>Seite {{page}} / {{pages}}</small></div>
 <div class="table-wrap"><table><thead><tr><th>Gegenstand</th><th>Sofortkauf/Stk.</th><th>Marktwert</th><th>24 h</th><th>7T-Abweichung</th><th>Menge</th><th>Angebote</th></tr></thead><tbody>

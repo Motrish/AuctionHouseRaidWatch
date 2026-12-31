@@ -64,7 +64,7 @@ def request(url, *, headers=None, data=None, limit=64*1024*1024, timeout=30):
                 raise TransportError("Response exceeds configured limit")
             return payload, response.headers
     except HTTPError as exc:
-        raise TransportError(f"Upstream HTTP {exc.code}",retry_after=retry_after_seconds(exc.headers) if exc.code==429 else 0) from None
+        raise TransportError(f"Upstream HTTP {exc.code}",retry_after=retry_after_seconds(exc.headers) if exc.code in (429,500,502,503,504) else 0) from None
     except (URLError, TimeoutError, OSError):
         raise TransportError("Upstream connection failed") from None
 

@@ -198,6 +198,7 @@ def create_app(settings=None):
     @app.get("/professions")
     def professions():
         with connect(s) as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             state,run=recipe_read.current(c)
             if run:
                 records,total,page,prof=recipe_read.list_recipes(c,run["id"],request.args)
@@ -214,7 +215,10 @@ def create_app(settings=None):
                     r["minimum_product"]=prices.get(r["product"],{}).get("minimum")
                     r["material_floor"]=sum(prices[m["item_id"]]["minimum"]*m["quantity"] for m in reagents) if reagents and all(prices.get(m["item_id"],{}).get("minimum") is not None and prices[m["item_id"]]["units"]>=m["quantity"] for m in reagents) else None
                 return render_template("recipes_full.html",state=state,run=run,records=records,total=total,page=page,names=names,cards=cards,market_fresh=market_read.fresh(full),
-                  pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,counts={r["profession_id"]:r["n"] for r in counts})
+                  pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,counts={r["profession_id"]:r["n"] for r in counts},
+                  source_kinds=recipe_read.recipe_source_kinds(),
+                  categories=sorted({cat["name"] for p in run["inventory"] if not prof or p["profession_id"]==prof
+                                     for tier in p.get("tiers",[]) for cat in tier.get("categories",[]) if cat.get("name")}))
         # No archived third-party recipes in the active item catalog.
         # Direct Blizzard publication requires verified live inventory.
         labels = {"alchemy": "Alchemie", "blacksmithing": "Schmiedekunst",
