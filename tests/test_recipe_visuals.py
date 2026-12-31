@@ -60,3 +60,46 @@ class RecipeVisualTests(unittest.TestCase):
         self.assertEqual([x.args[0] for x in client.get.call_args_list],["/data/wow/recipe/123","/data/wow/media/recipe/321","/data/wow/spell/20009"])
         client.get.side_effect=[({"id":999},{})]
         with self.assertRaises(TransportError): resolve_visual(client,{},123,"de_DE")
+
+
+    def test_existing_learning_preview_is_the_single_result_card(self):
+        definition={"name":"Sturmschnitzer","outputs":{"crafted_item":250617},
+                    "crafted_quantity":{"minimum":1,"maximum":1},
+                    "reagents":[{"item_id":1,"quantity":20},{"item_id":2,"quantity":10}]}
+        learning=251469
+        names={
+            learning:{"name_de":"Pläne: Sturmschnitzer","quality":"Selten","tooltip":{
+                "teaches_item_id":250617,"lines":["Gegenstandsstufe 60","Lehrt Euch die Herstellung.",
+                    "Ergebnis: Sturmschnitzer","Zweihändig","155 – 233 Schaden","+15 Stärke",
+                    "Verkaufspreis: 7g 45s 98c","Legionitbarren (20), Azerothiumbarren (10)"]}},
+            250617:{"name_de":"Sturmschnitzer","quality":"Selten","tooltip":{"lines":[
+                "Gegenstandsstufe 63","Zweihändig","155 – 233 Schaden","+15 Stärke","Verkaufspreis: 7g 45s 98c"]}},
+            1:{"name_de":"Legionitbarren"},2:{"name_de":"Azerothiumbarren"}}
+        result=card(54829,definition,names,learning_override=learning,prefer_output_quality=True)
+        self.assertEqual(result["lines"][:result["result_after"]],[
+            "Rezeptgegenstand: Pläne: Sturmschnitzer","Gegenstandsstufe 60","Lehrt Euch die Herstellung."])
+        self.assertEqual(result["result_item"]["id"],250617)
+        self.assertEqual(result["result_item"]["quality_class"],"quality-rare")
+        self.assertIn("Gegenstandsstufe 63",result["result_item"]["lines"])
+        self.assertEqual(result["result_item"]["lines"].count("+15 Stärke"),1)
+        self.assertNotIn("+15 Stärke",result["lines"])
+        self.assertNotIn("Legionitbarren (20), Azerothiumbarren (10)",result["result_item"]["lines"])
+        self.assertEqual(sum(l.startswith("Reagenzien:") for l in result["lines"]),1)
+        self.assertFalse(any(l.startswith("Ergebnis:") for l in result["lines"]))
+
+    def test_new_structured_preview_preserves_header_and_output_independently(self):
+        doc={"id":251469,"level":60,"preview_item":{
+            "description":"Lerngegenstand.",
+            "recipe":{"item":{"item":{"id":250617},"name":"Sturmschnitzer",
+                              "level":{"display_string":"Gegenstandsstufe 60"},
+                              "description":"Vorschau."},
+                      "reagents_display_string":"Material (2)"}}}
+        meta=tooltip_metadata(doc,"de_DE")
+        self.assertIn("Gegenstandsstufe 60",meta["recipe_header_lines"])
+        self.assertIn("Gegenstandsstufe 60",meta["recipe_preview"]["lines"])
+        result=card(54829,{"name":"Sturmschnitzer","outputs":{"crafted_item":250617},"reagents":[]},
+                    {251469:{"tooltip":meta},250617:{"name_de":"Sturmschnitzer","tooltip":{"lines":["Direktdetails"]}}},
+                    learning_override=251469)
+        self.assertIn("Vorschau.",result["result_item"]["lines"])
+        self.assertNotIn("Direktdetails",result["result_item"]["lines"])
+        self.assertNotIn("Vorschau.",result["lines"])

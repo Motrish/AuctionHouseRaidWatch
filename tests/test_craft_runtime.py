@@ -22,6 +22,38 @@ class RuntimeCraftTests(unittest.TestCase):
         self.assertFalse(missing["complete"])
 
 
+    def test_76_transmutations_use_ah_prices_not_free_cooldowns(self):
+        root=recipe(1,10,1,[(2,76)])
+        transmute={**recipe(2,2,1,[(3,1)]),"name":"Transmutieren: Test"}
+        def book(item):
+            return {2:[{"route":"commodity","quantity":100,"unit_price":100,"buyout_total":10000}],
+                    3:[{"route":"commodity","quantity":100,"unit_price":1,"buyout_total":100}]}.get(item,[])
+        result=plan_recipe(root,1,book,{2:[transmute]},price=10000,is_fresh=True)
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["cost"],7600)
+        self.assertEqual(result["purchases"],[{"item_id":2,"quantity":76,"cost":7600}])
+        self.assertEqual(result["tree"]["children"][0]["method"],"buy")
+        self.assertFalse(plan_recipe(root,1,lambda i:book(i) if i!=2 else [],{2:[transmute]})["complete"])
+        self.assertFalse(plan_recipe(transmute,76,book,{})["complete"])
+        single=plan_recipe(transmute,1,book,{},price=100,is_fresh=True)
+        self.assertTrue(single["complete"])
+        self.assertTrue(single["cooldown_restricted"])
+        self.assertIsNone(single["profit"])
+        self.assertEqual(single["conditional_profit"],94)
+
+    def test_explicit_cooldown_and_transmutation_category(self):
+        from auctionhouse.craft_constraints import restricted,with_visual_cooldown
+        from auctionhouse.craft_opportunities import quote
+        row={**recipe(1,10,1,[(2,1)]),"memberships":[{"category":"Transmutation"}]}
+        self.assertTrue(restricted(row))
+        self.assertTrue(restricted(with_visual_cooldown(recipe(2,10,1,[(2,1)]),["24 Stunden Abklingzeit"])))
+        self.assertFalse(restricted(with_visual_cooldown(recipe(2,10,1,[(2,1)]),["Benutzen: Gegenstand aktivieren (1 Stunde Abklingzeit)"])))
+        result=quote(row,{10:(100,1)},{(2,1):10},500,current=True)
+        self.assertEqual(result["cost"],10)
+        self.assertEqual(result["status"],"cooldown")
+        self.assertIsNone(result["profit"])
+        self.assertEqual(result["conditional_profit"],85)
+
     def test_quarantined_recipe_not_used_even_with_partial_fields(self):
         root=recipe(1,10,1,[(2,2)])
         alternative=recipe(2,2,1,[(3,1)])

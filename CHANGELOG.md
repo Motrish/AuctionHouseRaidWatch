@@ -1,3 +1,7 @@
+## 2.0.0rc14
+
+- Render exactly one framed recipe output item with local icon, rarity and available tooltip data. Exclude transmutations and explicitly cooldown-limited recipes from automatic intermediate crafting; single-craft conditional profit remains separate from the standard ranking. Preserve positively verified cooldown flags across secondary-locale repairs. No guessed cooldown duration.
+
 ## 2.0.0rc13
 
 - Bound optional AI provider failures using worker-local backoff for network failures, rate limits and authorization errors, respecting Retry-After. Market and recipe imports remain independent; provider availability is not asserted.

@@ -176,6 +176,7 @@ class BlizzardCaptureTests(unittest.TestCase):
                 doc.pop("crafted_quantity")
                 if kwargs["locale"]=="en_GB":
                     doc["crafted_quantity"]={"value":2}
+                    doc["cooldown"]={"seconds":3600}
             return doc,headers
         client.get=second_locale
         report=capture(client,approved=True,locale="de_DE",allow_partial=True,fallback_budget=2)
@@ -183,3 +184,4 @@ class BlizzardCaptureTests(unittest.TestCase):
         self.assertEqual(row["crafted_quantity"],{"minimum":2,"maximum":2})
         self.assertEqual(row["reagents"],[{"item_id":8,"quantity":3}])
         self.assertNotIn("missing_fields",row)
+        self.assertTrue(row["cooldown_limited"])

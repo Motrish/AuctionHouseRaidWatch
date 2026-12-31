@@ -10,7 +10,8 @@ from .http import TransportError, request
 from .item_visuals import localized_text, safe_icon_url
 from .local_assets import icon_path, image_type, MAX_BYTES
 from .diagnostics import fault, event
-from .presentation import item_quality
+from .presentation import item_quality, quality_class
+from .craft_constraints import explicit_cooldown, visual_cooldown
 
 # Exact user-supplied examples are presentation references, not API mechanics.
 ENCHANT_NAMES={"Armschiene - Überragende Willenskraft","Enchant Bracer - Superior Spirit"}
@@ -55,11 +56,25 @@ def recipe_media_id(doc):
     return None
 
 
+
+def cooldown_line(value,locale):
+    """Render only an explicit recipe/spell cooldown, without assuming units."""
+    if not explicit_cooldown(value):
+        return None
+    text=localized_text(value,locale)
+    if not text and isinstance(value,dict):
+        text=localized_text(value.get("display_string"),locale)
+    if text:
+        if visual_cooldown([text]): return text
+        label="Abklingzeit: "+text
+        if visual_cooldown([label]): return label
+    return "Abklingzeit vorhanden (Dauer unbekannt)"
+
 def spell_lines(doc,locale):
     def obj(value): return value if isinstance(value,dict) else {}
     tooltip=obj(doc.get("spell_tooltip"))
     lines=[]
-    for value in (tooltip.get("cast_time"),tooltip.get("cooldown"),tooltip.get("range"),
+    for value in (tooltip.get("cast_time"),cooldown_line(tooltip.get("cooldown"),locale),tooltip.get("range"),
                   tooltip.get("description"),doc.get("description")):
         line=localized_text(value,locale)
         if line and line not in lines: lines.append(line)
@@ -69,7 +84,7 @@ def spell_lines(doc,locale):
 def recipe_lines(doc,locale):
     lines=[]
     for field in ("description","cast_time","cooldown"):
-        line=localized_text(doc.get(field),locale)
+        line=cooldown_line(doc.get(field),locale) if field=="cooldown" else localized_text(doc.get(field),locale)
         if line and line not in lines: lines.append(line)
     return lines
 
@@ -167,6 +182,40 @@ def referenced_ids(definition):
     return out
 
 
+def split_learning_preview(meta,output,output_names,reagent_names):
+    """Split cached v2 flat learning tooltips without waiting for re-import.
+
+    Prefer the embedded game preview, identified by explicit taught item ID
+    or exact output name. Never use a preview of a different output.
+    The authoritative recipe definition supplies reagent quantities separately.
+    """
+    lines=[line for line in meta.get("lines",[]) if isinstance(line,str)]
+    preview=meta.get("recipe_preview")
+    if isinstance(preview,dict) and isinstance(meta.get("recipe_header_lines"),list):
+        same=preview.get("item_id")==output or (preview.get("item_id") is None
+              and preview.get("name") in output_names)
+        return meta["recipe_header_lines"],preview.get("lines",[]) if same else []
+    # Older flattened v2 metadata (including the current production cache).
+    for pos,line in enumerate(lines):
+        if line.startswith(("Ergebnis: ","Result: ")):
+            name=line.split(": ",1)[1]
+            same=meta.get("teaches_item_id")==output or (
+                meta.get("teaches_item_id") is None and name in output_names)
+            if not same:
+                return lines[:pos],[]  # conflicting preview is not the selected result
+            body=[]
+            for tail in lines[pos+1:]:
+                # Old Blizzard preview ends with a rendered reagent summary.
+                # It may have no "Reagenzien:" label: check exact known names.
+                if tail.startswith(("Reagenzien:","Reagents:","Ergebnis: ","Result: ")) or (
+                        reagent_names and any(ch.isdigit() for ch in tail) and all(n.casefold() in tail.casefold() for n in reagent_names)):
+                    break
+                body.append(tail)
+            return lines[:pos],body
+    return lines,[]
+
+
+
 def card(rid,d,names,visual=None,learning_override=None,*,prefer_output_quality=False):
     """Recipe click target is independent from item/spell ID space."""
     info=recipe_source(d); learning=info["learning_item"] or learning_override
@@ -177,17 +226,36 @@ def card(rid,d,names,visual=None,learning_override=None,*,prefer_output_quality=
     def label_for(ident):
         return names.get(ident,{}).get("name_de") or names.get(ident,{}).get("name_en") or (d.get("item_names") or {}).get(str(ident)) or ("Bauplan: Arkanitdrachling" if ident==16054 else f"Item #{ident}")
     lines=[]
+    result_item=None
+    preview_lines=[]
     if visual and visual.get("lines"): lines.extend(visual["lines"])
     if learning:
         # Learning item card has its own identity and full tooltip.
         lines.append("Rezeptgegenstand: "+label_for(learning))
-        lines.extend(example_item_lines(learning,(known.get("tooltip") or {}).get("lines",[])))
+        meta=known.get("tooltip") or {}
+        output_row=names.get(output,{})
+        output_names={n for n in (label_for(output),label,output_row.get("name_de"),output_row.get("name_en")) if n}
+        reagent_names={label_for(m["item_id"]) for m in d.get("reagents") or []}
+        reagent_names={n for n in reagent_names if not n.startswith("Item #")}
+        header,preview_lines=split_learning_preview(meta,output,output_names,reagent_names)
+        lines.extend(example_item_lines(learning,header))
     if enchant_example(d) and not (visual and visual.get("lines")):
         lines.extend(["Wirken: 5 Sek.","Benötigt Armschienen; Runenverzierte Echtsilberrute",
                       "Armschienen dauerhaft mit +9 Willenskraft verzaubern.","Anzeige-Referenz: Betreiberbeispiel (Wowhead Forever)"])
+    result_after=len(lines)
     if output:
-        lines.append("Ergebnis: "+label_for(output))
-        lines.extend(example_item_lines(output,(names.get(output,{}).get("tooltip") or {}).get("lines",[])))
+        output_row=names.get(output,{})
+        direct_lines=example_item_lines(output,(output_row.get("tooltip") or {}).get("lines",[]))
+        # One item card: prefer the recipe's embedded preview. The directly
+        # resolved item is a fallback, not a second copy of the same item.
+        item_lines=list(dict.fromkeys(preview_lines or direct_lines))
+        # Old flat previews may have suppressed the duplicate item-level
+        # string. Restore a verified level if absent, never invent a value.
+        if preview_lines and not any(l.startswith(("Gegenstandsstufe ","Item Level ")) for l in item_lines):
+            level=next((l for l in direct_lines if l.startswith(("Gegenstandsstufe ","Item Level "))),None)
+            if level: item_lines.insert(0,level)
+        result_item={"id":output,"name":label_for(output),"quality_class":quality_class(item_quality(output_row)),
+                     "lines":item_lines[:48]}
         quantity=d.get("crafted_quantity")
         if quantity: lines.append(f"Ausbeute: {quantity['minimum']}–{quantity['maximum']}")
     else: lines.append("Kein Itemoutput bestätigt")
@@ -222,4 +290,5 @@ def card(rid,d,names,visual=None,learning_override=None,*,prefer_output_quality=
             quality_source=source
             break
     return {"kind":"recipe","id":rid,"name":label,"category":"Rezept","quality":quality,
-            "quality_source":quality_source,"icon":icon,"lines":lines[:64],"learning_item":learning}
+            "quality_source":quality_source,"icon":icon,"lines":lines[:64],"learning_item":learning,
+            "result_item":result_item,"result_after":result_after}

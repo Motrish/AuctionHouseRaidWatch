@@ -13,7 +13,7 @@ const assert=require('node:assert/strict');
     const tooltip=page.locator('#item-tooltip');
     async function checkColor(target,expected){
       const label=target.locator('.quality-name');
-      const heading=tooltip.locator('.tooltip-heading strong');
+      const heading=tooltip.locator('.local-tooltip-content > .tooltip-heading strong');
       assert.ok((await label.getAttribute('class')).split(' ').includes('quality-'+expected));
       assert.ok((await heading.getAttribute('class')).split(' ').includes('quality-'+expected));
       assert.equal(await label.evaluate(e=>getComputedStyle(e).color),await heading.evaluate(e=>getComputedStyle(e).color));
@@ -36,9 +36,17 @@ const assert=require('node:assert/strict');
       const text=await tooltip.innerText();
       assert.ok(text.includes('Rezept #'+id),text);
       assert.ok(text.includes(phrase),text);
-      assert.equal(await tooltip.locator('img').getAttribute('src'),expectedIcon);
+      assert.equal(await tooltip.locator('.local-tooltip-content > .tooltip-heading img').getAttribute('src'),expectedIcon);
       await checkColor(target,id===98765?'rare':'unknown');
-      if(id===98765)assert.ok(text.includes('Ergebnisitem: Rare'),text);
+      if(id===98765){
+        assert.ok(text.includes('Ergebnisitem: Rare'),text);
+        assert.equal(await tooltip.locator('.tooltip-result').count(),1);
+        assert.equal(await tooltip.locator('.tooltip-result .tooltip-heading img').getAttribute('src'),'/assets/items/13444');
+        assert.equal(await tooltip.locator('.tooltip-result .tooltip-heading strong.quality-rare').count(),1);
+        assert.equal(await tooltip.locator('.tooltip-result .tooltip-heading').count(),1);
+        assert.ok((await tooltip.locator('.tooltip-result').innerText()).includes('Lokale Beschreibung'));
+        assert.notEqual(await tooltip.locator('.tooltip-result').evaluate(e=>getComputedStyle(e).borderTopStyle),'none');
+      }else assert.equal(await tooltip.locator('.tooltip-result').count(),0);
       await page.keyboard.press('Escape');
     }
     await page.goto(base+'/crafting?status=all');

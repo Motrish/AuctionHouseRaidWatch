@@ -89,9 +89,26 @@ function showTooltip(target){
   const fallback=document.createElement("div");fallback.className="local-tooltip-content";tooltip.append(fallback);
   const heading=document.createElement("div");heading.className="tooltip-heading";const icon=target.querySelector(".wow-icon")?.cloneNode(true)||localItemIcon(data.id);icon.querySelectorAll("img").forEach(prepareIcon);heading.append(icon);
   const name=document.createElement("strong");name.textContent=data.name;applyQuality(name,data.quality_class);heading.append(name);fallback.append(heading);
-  const add=(value,cls)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;(cls==="tooltip-price"?tooltip:fallback).append(p);};
+  const add=(value,cls,parent=fallback)=>{if(!value)return;const p=document.createElement("p");if(cls)p.className=cls;p.textContent=value;(cls==="tooltip-price"?tooltip:parent).append(p);};
+  const lineClass=line=>/^(?:\+|Benutzen:|Anlegen:|Use:|Equip:)/i.test(line)?"tooltip-effect":undefined;
   add([data.quality_source&&data.quality?data.quality_source+": "+data.quality:data.quality,data.category,(data.kind==="recipe"?"Rezept #":"Item #")+data.id].filter(Boolean).join(" · "),"tooltip-meta");
-  if(Array.isArray(data.lines)&&data.lines.length)data.lines.forEach(line=>add(line,/^(?:\+|Benutzen:|Anlegen:|Use:|Equip:)/i.test(line)?"tooltip-effect":undefined));else add("Keine Spielbeschreibung verfügbar.","tooltip-meta");
+  const result=data.kind==="recipe"?data.result_item:null;
+  function addResult(){
+    if(!result||!Number.isInteger(result.id)||result.id<=0||result.id>2147483647)return;
+    const frame=document.createElement("div");frame.className="tooltip-result";
+    const caption=document.createElement("p");caption.className="tooltip-meta";caption.textContent="Ergebnisitem";frame.append(caption);
+    const head=document.createElement("div");head.className="tooltip-heading";head.append(localItemIcon(result.id));
+    const title=document.createElement("strong");title.textContent=result.name;applyQuality(title,result.quality_class);head.append(title);frame.append(head);
+    if(Array.isArray(result.lines)&&result.lines.length)result.lines.forEach(line=>add(line,lineClass(line),frame));
+    else add("Keine Spielbeschreibung verfügbar.","tooltip-meta",frame);
+    fallback.append(frame);
+  }
+  const lines=Array.isArray(data.lines)?data.lines:[];
+  const split=Math.min(lines.length,Math.max(0,Number.isInteger(data.result_after)?data.result_after:lines.length));
+  lines.slice(0,split).forEach(line=>add(line,lineClass(line)));
+  addResult();
+  lines.slice(split).forEach(line=>add(line,lineClass(line)));
+  if(!lines.length&&!result)add("Keine Spielbeschreibung verfügbar.","tooltip-meta");
   if(data.price&&data.price!=="—")add("Marktpreis: "+data.price,"tooltip-price");
   target.setAttribute("aria-describedby",tooltip.id);tooltip.hidden=false;positionTooltip();
 }
