@@ -4,7 +4,7 @@ from hmac import compare_digest
 from flask import Flask,render_template,request,jsonify,abort,redirect,url_for,Response
 from . import __version__, market_read, recipe_read
 from .craft_runtime import calculate
-from .craft_opportunities import opportunities
+from .craft_opportunities import opportunities,direct_purchase_costs
 from .diagnostics import recent
 from .catalog import load_catalog,CATEGORY_LABELS
 from .config import load
@@ -212,11 +212,18 @@ def create_app(settings=None):
                 cards,names=recipe_read.recipe_cards(c,records,full,run["id"])
                 prices={}
                 if full:
-                    prices={r["item_id"]:r for r in c.execute("SELECT item_id,minimum,units FROM full_market_item_history WHERE observation_id=%s AND item_id=ANY(%s)",(full["id"],list(ids))).fetchall()}
+                    prices={r["item_id"]:r["minimum_unit_price"] for r in c.execute("""SELECT item_id,minimum_unit_price
+                        FROM full_market_variant_history WHERE observation_id=%s AND variant='{}' AND item_id=ANY(%s)""",
+                        (full["observation_id"],list(ids))).fetchall()}
+                pairs=sorted({(m["item_id"],m["quantity"]) for r in records if not r["definition"].get("mechanics_issue")
+                              for m in r["definition"].get("reagents") or []})
+                costs,vendor_used=direct_purchase_costs(c,full,pairs,vendor_lookup)
                 for r in records:
                     reagents=r["definition"].get("reagents")
-                    r["minimum_product"]=prices.get(r["product"],{}).get("minimum")
-                    r["material_floor"]=sum(prices[m["item_id"]]["minimum"]*m["quantity"] for m in reagents) if reagents and all(prices.get(m["item_id"],{}).get("minimum") is not None and prices[m["item_id"]]["units"]>=m["quantity"] for m in reagents) else None
+                    material_pairs=[(m["item_id"],m["quantity"]) for m in reagents or []]
+                    r["minimum_product"]=prices.get(r["product"])
+                    r["material_cost"]=sum(costs[p] for p in material_pairs) if reagents and not r["definition"].get("mechanics_issue") and all(costs.get(p) is not None for p in material_pairs) else None
+                    r["vendor_materials"]=sum(p in vendor_used for p in material_pairs) if r["material_cost"] is not None else 0
                 return render_template("recipes_full.html",state=state,run=run,records=records,total=total,page=page,names=names,cards=cards,market_fresh=market_read.fresh(full),
                   pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),prof=prof,counts={r["profession_id"]:r["n"] for r in counts},
                   source_kinds=recipe_read.recipe_source_kinds(),
@@ -483,7 +490,8 @@ def create_app(settings=None):
             recipe_coverage=c.execute("""SELECT count(*) FILTER (WHERE definition->>'name' IS NULL) AS unnamed,
               count(*) FILTER (WHERE definition->'outputs'='{}'::jsonb) AS no_output,
               count(*) FILTER (WHERE definition->'crafted_quantity'='null'::jsonb) AS no_yield,
-              count(*) FILTER (WHERE definition->'reagents'='null'::jsonb) AS no_reagents
+              count(*) FILTER (WHERE definition->'reagents'='null'::jsonb) AS no_reagents,
+              count(*) FILTER (WHERE definition->>'mechanics_issue'='true') AS quarantined
               FROM blizzard_recipe_records WHERE run_id=%s""",(recipe_job["run_id"] if recipe_job else None,)).fetchone()
             local_assets=c.execute("SELECT count(*) AS n FROM local_item_assets WHERE body IS NOT NULL").fetchone()["n"]
             recipe_visual_coverage=c.execute("""SELECT count(v.recipe_id) AS checked,count(*) FILTER (WHERE v.body IS NOT NULL) AS icons,

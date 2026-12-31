@@ -34,7 +34,9 @@ def list_recipes(c,run_id,args):
              (i.item_id::text=%s OR i.name_de ILIKE %s OR i.name_en ILIKE %s)))
         AND (%s='' OR (%s='new' AND prior.recipe_id IS NULL) OR (%s='changed' AND prior.digest<>r.digest))
         AND (NOT %s OR r.definition->>'name' IS NULL OR r.definition->'outputs'='{}'::jsonb OR
-            r.definition->'crafted_quantity'='null'::jsonb OR r.definition->'reagents'='null'::jsonb)"""
+            r.definition->'crafted_quantity'='null'::jsonb OR r.definition->'reagents'='null'::jsonb OR r.definition->>'mechanics_issue'='true')"""
+    if args.get("mechanics")=="1":
+        where+=" AND r.definition->>'mechanics_issue'='true'"
     output=args.get("output","")
     if output=="item":
         where+=" AND cardinality(r.output_ids)>0"

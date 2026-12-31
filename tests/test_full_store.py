@@ -112,11 +112,12 @@ class FullStoreIntegration(unittest.TestCase):
             html=client.get(path).get_data(as_text=True)
             self.assertIn("data-item-tooltip",html,path)
             self.assertIn(description,html,path)
+        self.assertIn("Materialkosten / Craft",client.get("/professions").get_data(as_text=True))
         watch=client.get("/api/v2/watchlist?ids=20725").json["items"][0]
         self.assertEqual(watch["tooltip"]["lines"],["Fixture output description"])
         self.assertEqual(watch["quality"],"Rare")
         # SQL ranking exercises exact stack/commodity accounting on PostgreSQL.
-        from auctionhouse.craft_opportunities import opportunities
+        from auctionhouse.craft_opportunities import opportunities,direct_purchase_costs
         from auctionhouse.market_read import snapshot
         from auctionhouse.recipe_read import current
         with connect(self.s) as c:
@@ -135,6 +136,9 @@ class FullStoreIntegration(unittest.TestCase):
             bundle_rows,*_=opportunities(c,recipe_run,snapshot(c,self.s),{"status":"all"},500,vendor_lookup=bundle)
             self.assertEqual(bundle_rows[0]["cost"],70)
             self.assertEqual(bundle_rows[0]["vendor_materials"],1)
+            costs,merchant=direct_purchase_costs(c,snapshot(c,self.s),[(999999,2)],bundle)
+            self.assertEqual(costs[(999999,2)],70)
+            self.assertEqual(merchant,{(999999,2)})
             from auctionhouse.craft_runtime import calculate
             result=calculate(c,snapshot(c,self.s),definition,recipe_run["id"],1,"buy",500,vendor_lookup=bundle)
             self.assertEqual(result["cost"],70)
@@ -149,7 +153,7 @@ class FullStoreIntegration(unittest.TestCase):
                                ("max_price=0",0),("min_price=34&max_price=34",1)):
             self.assertEqual(client.get("/api/v2/items?q=20725&"+query).json["total"],expected)
         self.assertEqual(client.get("/api/v2/items?min_price=100&max_price=50").status_code,400)
-        for query,expected in (("output=item",1),("output=no_item",0),("source=unknown",1),
+        for query,expected in (("output=item",1),("output=no_item",0),("source=unknown",1),("mechanics=1",0),
                                ("source=Drop",0),("category=Fixture&profession=1",1),
                                ("category=Wrong",0)):
             self.assertEqual(client.get("/api/v2/recipes?"+query).json["total"],expected)

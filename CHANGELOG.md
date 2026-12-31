@@ -1,3 +1,8 @@
+## 2.0.0rc17
+
+- Use the same bounded direct-purchase quote for the profession portal and crafting ranking, including whole merchant packs and complete auction stacks. Show vendor usage in profession rows and documented merchant learning-item offers on recipe detail pages. Preserve unavailable/unknown costs.
+- Preserve independently validated fields for quarantined direct Blizzard recipes, record fixed reason codes, and expose mechanic gaps through a dedicated profession filter linked from system diagnostics. Keep calculation blocked until consistent exact API mechanics are validated.
+
 ## 2.0.0rc16
 
 - Merchant catalogue grows to 23 documented item IDs: 11 eligible for automatic costing. Separate stock/condition/price-unknown evidence and source links. Buy full documented merchant packs, reuse surplus in nested material plans; exact bounded stack/commodity/vendor quote up to 256 required units, heuristic beyond that. No complete catalogue or global optimum claim.
