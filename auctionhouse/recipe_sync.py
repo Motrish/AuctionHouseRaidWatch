@@ -139,7 +139,7 @@ def sync_once(s, client, *, fetch=capture):
             # A network interruption can happen even before the first index
             # fetch. Retry sooner, backing off on consecutive failures; never
             # accelerate rate limits, authentication errors or schema rejects.
-            delay=min(3600,300*2**min(old["failures"] if old else 0,4)) if kind=="connection" else 3600
+            delay=min(3600,300*2**min(old["failures"] if old else 0,4)) if kind=="connection" or http in (500,502,503,504) else 3600
             retry=max(delay,exc.retry_after if isinstance(exc,TransportError) else 0)
             with c.transaction():
                 kind,http,_=fault(exc)
