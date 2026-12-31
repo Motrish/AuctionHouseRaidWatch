@@ -125,7 +125,21 @@ def watchlist_rows(c,s,shot,ids):
     at=shot["observed_at"] if shot else now()
     rows=c.execute("""SELECT i.item_id,i.name_de,i.name_en,i.category,i.quality,i.tooltip,
         h.minimum,h.market,h.units,h.cheap_units,h.depth20,past.reference,past.samples,
-        day.previous24,week.previous7 """+BASE+" "+HISTORY+"""
+        day.previous24,week.previous7 FROM market_items i
+        LEFT JOIN full_market_item_history h ON h.item_id=i.item_id AND h.observation_id=%s
+        LEFT JOIN LATERAL (
+          SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY x.market) AS reference,count(x.market) AS samples
+          FROM full_market_item_history x JOIN full_market_observations o ON o.id=x.observation_id
+          WHERE x.item_id=i.item_id AND o.id<>%s AND o.market=%s
+            AND o.observed_at >= %s - interval '7 days' AND o.observed_at<=%s AND x.market IS NOT NULL
+        ) past ON true
+        LEFT JOIN LATERAL (
+          SELECT x.market AS previous24 FROM full_market_item_history x
+          JOIN full_market_observations o ON o.id=x.observation_id
+          WHERE x.item_id=i.item_id AND o.market=%s
+            AND o.observed_at<=%s - interval '24 hours' AND o.observed_at>=%s - interval '48 hours'
+          ORDER BY o.observed_at DESC LIMIT 1
+        ) day ON true
         LEFT JOIN LATERAL (
           SELECT x.market AS previous7 FROM full_market_item_history x
           JOIN full_market_observations o ON o.id=x.observation_id
@@ -133,7 +147,7 @@ def watchlist_rows(c,s,shot,ids):
             AND o.observed_at<=%s - interval '7 days' AND o.observed_at>=%s - interval '14 days'
           ORDER BY o.observed_at DESC LIMIT 1
         ) week ON true
-        WHERE i.item_id=ANY(%s)""",(sid,sid,at,at,at,at,MARKET,at,at,ids)).fetchall()
+        WHERE i.item_id=ANY(%s)""",(sid,sid,MARKET,at,at,MARKET,at,at,MARKET,at,at,ids)).fetchall()
     result=[]
     for row in rows:
         item=row_view(row,s.item_locale)
