@@ -64,7 +64,7 @@ def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=
     def craft(r, amount, state, ancestors, level):
         qty=yield_min(r)
         output=product(r)
-        if not qty or not r.get("reagents") or not output or output in ancestors or level>MAX_DEPTH:
+        if r.get("mechanics_issue") or not qty or not r.get("reagents") or not output or output in ancestors or level>MAX_DEPTH:
             return None
         batches=ceil(amount/qty)
         if batches>10000:
@@ -130,6 +130,32 @@ def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=
             "margin":round((net-cost)/net*100,2) if net else None,"fresh":is_fresh}
 
 
+
+def output_price(c,sid,item,basis):
+    """Match the same unmodified item variant used by purchase and ranking.
+
+    Other variants may carry different properties. Do not mix their prices
+    into a recipe whose exact output variant is not recorded.
+    """
+    if not item:
+        return None
+    if basis=="minimum":
+        row=c.execute("""SELECT minimum_unit_price AS price FROM full_market_variant_history
+            WHERE observation_id=%s AND item_id=%s AND variant='{}'""",(sid,item)).fetchone()
+    elif basis=="market":
+        # Weighted nearest-rank median, without expanding stacks into units.
+        row=c.execute("""WITH prices AS (
+            SELECT ceil(o.buyout_total::numeric/o.quantity)::bigint AS price,sum(o.quantity) AS units
+            FROM full_market_offers o JOIN full_market_variant_history v USING(observation_id,item_id,variant_key)
+            WHERE o.observation_id=%s AND o.item_id=%s AND o.buyout_total IS NOT NULL AND v.variant='{}'
+            GROUP BY 1
+        ), cumulative AS (
+            SELECT price,sum(units) OVER (ORDER BY price) AS running,sum(units) OVER () AS total FROM prices
+        ) SELECT price FROM cumulative WHERE running*2>=total ORDER BY price LIMIT 1""",(sid,item)).fetchone()
+    else:
+        raise ValueError("Invalid price basis")
+    return row["price"] if row else None
+
 def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum"):
     if not shot:
         return {"complete":False,"reason":"Kein vollständiger Marktsnapshot verfügbar"}
@@ -159,12 +185,11 @@ def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum"):
             frontier=set()
             for row in rows:
                 r=row["definition"]; item=product(r)
-                if item in seen:
+                if item in seen and not r.get("mechanics_issue"):
                     alternatives.setdefault(item,[]).append(r)
                     frontier.update(m["item_id"] for m in r.get("reagents") or [])
     output=product(recipe)
-    row=c.execute("SELECT minimum,market FROM full_market_item_history WHERE observation_id=%s AND item_id=%s",(sid,output)).fetchone() if output else None
-    price=row.get(basis) if row else None
+    price=output_price(c,sid,output,basis)
     try:
         return {**plan_recipe(recipe,quantity,lookup,alternatives,mode=mode,fee_bps=fee_bps,price=price,is_fresh=fresh(shot)),
                 "observation_id":sid,"recipe_run_id":run_id,"basis":basis}

@@ -1,3 +1,7 @@
+## 2.0.0rc12
+
+- Exclude quarantined recipes from direct and recursive crafting plans. Use validated unmodified output variants and quantity-weighted market median. Local watchlist refresh preserves changed or removed rules, prevents duplicate alerts and ignores stale or invalid responses.
+
 ## 2.0.0rc11
 
 - Profession portal filters for recipe category, item output and locally documented learning sources; availability and validated price ranges in market search, with filter-preserving pagination. Skill filters and broader source coverage remain open.

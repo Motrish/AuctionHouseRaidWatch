@@ -71,6 +71,28 @@ const assert=require('node:assert/strict');
     await check('#watch-rows a.item-link',13444);
     await page.locator('#watch-refresh').click();
     await check('#watch-rows a.item-link',13444,true);
+    // One deterministic local price-alert check: base vs variant, same
+    // snapshot reload/dedupe, stale data and user-edited threshold.
+    const variant='a'.repeat(64);
+    let fresh=true;
+    await page.route('**/api/v2/watchlist?*',r=>r.fulfill({json:{
+      snapshot_id:123,fresh,items:[{item_id:13444,name_de:'Testitem',minimum:10,units:2,
+        variants:[{variant_key:variant,minimum_unit_price:30,buyable_units:1}]}]
+    }}));
+    await page.evaluate(variant=>localStorage.setItem('auctionhouse.watchlist.v2',JSON.stringify([
+      {id:13444,name:'Testitem',variant:'',limit:20,lastAlert:null},
+      {id:13444,name:'Testitem',variant,limit:20,lastAlert:null}
+    ])),variant);
+    await page.reload();
+    await page.getByText('1 neue Preisalarme.').waitFor();
+    assert.equal(await page.locator('#watch-rows tr').count(),2);
+    assert.equal(await page.getByText('Preisgrenze erreicht',{exact:true}).count(),1);
+    await page.reload();
+    await page.getByText('Aktueller Blizzard-Snapshot.').waitFor();
+    fresh=false;
+    await page.locator('#watch-refresh').click();
+    await page.getByText('Keine frischen Daten: Preisalarme ausgesetzt.').waitFor();
+    assert.equal(await page.getByText('Preisgrenze erreicht',{exact:true}).count(),0);
     assert.deepEqual(external,[]);
     console.log('Local tooltip hover/focus: crafting, professions, recipe materials, reagent use, watchlist and refresh');
   } finally {await browser.close();}
