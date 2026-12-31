@@ -11,7 +11,7 @@ from .config import load
 from .item_visuals import forever_icon_url,representative_rows
 from .local_assets import icon_path,PLACEHOLDER
 from .acquisition import wowhead_item,item_sources,recipe_source
-from .vendor_prices import vendor_offer,lowest_purchase
+from .vendor_prices import vendor_offer,vendor_sources,vendor_coverage,lowest_purchase
 from .recipe_visuals import example_item_lines,example_item_name
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
@@ -26,7 +26,7 @@ def create_app(settings=None):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        icon_path=icon_path,item_quality=item_quality,quality_class=quality_class,example_item_lines=example_item_lines,example_item_name=example_item_name,wowhead_item=wowhead_item,item_sources=item_sources,vendor_offer=vendor_lookup,lowest_purchase=lowest_purchase,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        icon_path=icon_path,item_quality=item_quality,quality_class=quality_class,example_item_lines=example_item_lines,example_item_name=example_item_name,wowhead_item=wowhead_item,item_sources=item_sources,vendor_offer=vendor_lookup,vendor_sources=vendor_sources if s.market==MARKET else lambda _: [],vendor_coverage=vendor_coverage if s.market==MARKET else lambda: {"known":0,"priced":0},lowest_purchase=lowest_purchase,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     def operator_authenticated():
         # Authentication is independent of request Origin and proxy headers.

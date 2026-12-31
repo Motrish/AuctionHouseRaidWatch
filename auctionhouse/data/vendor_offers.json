@@ -1,7 +1,7 @@
 {
   "scope": "forever-eu-pve-alliance",
   "checked": "2026-12-31",
-  "pricing": "Observed reference purchase prices; personal reputation discounts may differ. No sell-to-vendor values.",
+  "pricing": "Observed reference purchase price in copper per vendor bundle; personal reputation discounts may differ. No sell-to-vendor values. Unknown stock or conditions are displayed only.",
   "items": {
     "2320": [
       {
@@ -25,6 +25,116 @@
         "source": "https://www.wowhead.com/forever/item=2321/fine-thread"
       }
     ],
+    "2324": [
+      {
+        "vendor": "Tharynn Bouden",
+        "location": "Wald von Elwynn",
+        "copper": 24,
+        "bundle": 1,
+        "stock": "unknown",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/npc=66/tharynn-bouden"
+      }
+    ],
+    "2325": [
+      {
+        "vendor": "Leonard Porter",
+        "location": "Westliche Pestländer",
+        "copper": 1125,
+        "bundle": 1,
+        "stock": "unknown",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/npc=12942/leonard-porter"
+      }
+    ],
+    "2604": [
+      {
+        "vendor": "Tharynn Bouden",
+        "location": "Wald von Elwynn",
+        "copper": 47,
+        "bundle": 1,
+        "stock": "unknown",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/npc=66/tharynn-bouden"
+      }
+    ],
+    "2678": [
+      {
+        "vendor": "Tharynn Bouden",
+        "location": "Wald von Elwynn",
+        "copper": 9,
+        "bundle": 5,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=2678/mild-spices"
+      }
+    ],
+    "2692": [
+      {
+        "vendor": "Shandrina",
+        "location": "Ashenvale",
+        "copper": 36,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=2692/hot-spices"
+      }
+    ],
+    "2880": [
+      {
+        "vendor": "Tharynn Bouden",
+        "location": "Wald von Elwynn",
+        "copper": 94,
+        "bundle": 1,
+        "stock": "unknown",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/npc=66/tharynn-bouden"
+      }
+    ],
+    "3371": [
+      {
+        "vendor": "Tharynn Bouden",
+        "location": "Wald von Elwynn",
+        "copper": 21,
+        "bundle": 5,
+        "stock": "unknown",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/npc=66/tharynn-bouden"
+      }
+    ],
+    "3372": [
+      {
+        "vendor": "Shandrina",
+        "location": "Ashenvale",
+        "copper": 180,
+        "bundle": 5,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=3372/leaded-vial"
+      }
+    ],
+    "3466": [
+      {
+        "vendor": "Händler laut Quelle",
+        "location": "u. a. Sturmwind, Eisenschmiede",
+        "copper": null,
+        "bundle": null,
+        "stock": "unknown",
+        "alliance": null,
+        "source": "https://www.wowhead.com/forever/item=3466/strong-flux"
+      }
+    ],
+    "3713": [
+      {
+        "vendor": "Shandrina",
+        "location": "Ashenvale",
+        "copper": 144,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=3713/soothing-spices"
+      }
+    ],
     "4291": [
       {
         "vendor": "Shandrina",
@@ -34,6 +144,50 @@
         "stock": "unlimited",
         "alliance": true,
         "source": "https://www.wowhead.com/forever/item=4291/silken-thread"
+      }
+    ],
+    "4470": [
+      {
+        "vendor": "Händler laut Quelle",
+        "location": "Standortdetails siehe Beleg",
+        "copper": null,
+        "bundle": null,
+        "stock": "unknown",
+        "alliance": null,
+        "source": "https://www.wowhead.com/forever/item=4470/simple-wood"
+      }
+    ],
+    "6217": [
+      {
+        "vendor": "Verzauberungsbedarf",
+        "location": "Standortdetails siehe Beleg",
+        "copper": null,
+        "bundle": null,
+        "stock": "unknown",
+        "alliance": null,
+        "source": "https://www.wowhead.com/forever/item=6217/copper-rod"
+      }
+    ],
+    "6260": [
+      {
+        "vendor": "Edna Mullby",
+        "location": "Sturmwind",
+        "copper": 43,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=6260/blue-dye"
+      }
+    ],
+    "8150": [
+      {
+        "vendor": "Tharynn Bouden",
+        "location": "Wald von Elwynn",
+        "copper": 47,
+        "bundle": 1,
+        "stock": "unknown",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/npc=66/tharynn-bouden"
       }
     ],
     "8343": [
@@ -47,6 +201,17 @@
         "source": "https://www.wowhead.com/forever/item=8343/heavy-silken-thread"
       }
     ],
+    "8925": [
+      {
+        "vendor": "Shandrina",
+        "location": "Ashenvale",
+        "copper": 2250,
+        "bundle": 5,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=8925/crystal-vial"
+      }
+    ],
     "14341": [
       {
         "vendor": "Leonard Porter",
@@ -56,6 +221,40 @@
         "stock": "unlimited",
         "alliance": true,
         "source": "https://www.wowhead.com/forever/item=14341/rune-thread"
+      }
+    ],
+    "16767": [
+      {
+        "vendor": "Jabbey",
+        "location": "Tanaris",
+        "copper": null,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=16767/recipe-undermine-clam-chowder"
+      }
+    ],
+    "18256": [
+      {
+        "vendor": "Alchemiebedarf",
+        "location": "u. a. Sturmwind, Eisenschmiede",
+        "copper": null,
+        "bundle": null,
+        "stock": "unknown",
+        "alliance": null,
+        "source": "https://www.wowhead.com/forever/item=18256/imbued-vial"
+      }
+    ],
+    "251469": [
+      {
+        "vendor": "Meilosh",
+        "location": "Teufelswald",
+        "copper": null,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=251469/plans-stormcarver",
+        "condition": "Holzschlundfeste – Respektvoll (Lernvoraussetzung Schmiedekunst 300). Kaufzugang nicht pauschal angenommen."
       }
     ]
   }
