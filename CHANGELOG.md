@@ -1,3 +1,7 @@
+## 2.0.0rc13
+
+- Bound optional AI provider failures using worker-local backoff for network failures, rate limits and authorization errors, respecting Retry-After. Market and recipe imports remain independent; provider availability is not asserted.
+
 ## 2.0.0rc12
 
 - Exclude quarantined recipes from direct and recursive crafting plans. Use validated unmodified output variants and quantity-weighted market median. Local watchlist refresh preserves changed or removed rules, prevents duplicate alerts and ignores stale or invalid responses.
