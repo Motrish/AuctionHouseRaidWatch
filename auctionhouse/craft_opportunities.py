@@ -7,6 +7,7 @@ No external calls or database writes on page load.
 from .craft_runtime import product,yield_min,MAX_OFFERS
 from .craft_constraints import restricted, with_visual_cooldown
 from .market_read import PAGE_SIZE,fresh
+from .vendor_prices import vendor_offer,purchase_quote
 
 SORTS={
     "profit":lambda r:r["profit"],
@@ -47,7 +48,7 @@ def quote(recipe,prices,costs,fee_bps,*,current):
                   status="profitable" if profit>0 else "unprofitable")
     return result
 
-def opportunities(c,run,shot,args,fee_bps):
+def opportunities(c,run,shot,args,fee_bps,vendor_lookup=vendor_offer):
     page=max(1,min(100000,int(args.get("page") or 1)))
     prof=max(0,min(2147483647,int(args.get("profession") or 0)))
     status=args.get("status","profitable")
@@ -70,7 +71,7 @@ def opportunities(c,run,shot,args,fee_bps):
         records=[r for r in records if query in label(r).casefold() or query==str(r["recipe_id"]) or query==str(product(r["definition"])) or
                  any(query in (names.get(product(r["definition"]),{}).get(k) or "").casefold() for k in ("name_de","name_en"))]
     pairs=sorted({(m["item_id"],m["quantity"]) for r in records for m in r["definition"].get("reagents") or []})
-    costs={}; prices={}
+    costs={}; prices={}; vendor_used=set()
     if shot and records:
         sid=shot["observation_id"]
         prices={r["item_id"]:(r["minimum_unit_price"],int(r["buyable_units"])) for r in c.execute("""
@@ -98,11 +99,31 @@ def opportunities(c,run,shot,args,fee_bps):
                 ) curve WHERE prior<n.amount
               ) q WHERE q.cost IS NOT NULL""",([i for i,_ in pairs],[q for _,q in pairs],sid,MAX_OFFERS)).fetchall()
             costs={(r["item_id"],r["amount"]):int(r["cost"]) for r in results}
+            # Only known unrestricted vendor materials need the mixed quote.
+            vendors={i:vendor_lookup(i) for i in {i for i,_ in pairs} if vendor_lookup}
+            vendors={i:o for i,o in vendors.items() if o}
+            if vendors:
+                books={i:[] for i in vendors}
+                offers=c.execute("""SELECT n.item_id,b.route,b.quantity,b.unit_price,b.buyout_total
+                    FROM unnest(%s::integer[]) AS n(item_id) CROSS JOIN LATERAL (
+                    SELECT o.route,o.quantity,o.unit_price,o.buyout_total,o.auction_id,ceil(o.buyout_total::numeric/o.quantity) AS effective
+                    FROM full_market_offers o JOIN full_market_variant_history v USING(observation_id,item_id,variant_key)
+                    WHERE o.observation_id=%s AND o.item_id=n.item_id AND o.buyout_total IS NOT NULL AND v.variant='{}'
+                    ORDER BY ceil(o.buyout_total::numeric/o.quantity),o.auction_id,o.route LIMIT %s
+                    ) b ORDER BY n.item_id,b.effective,b.auction_id,b.route""",(list(vendors),sid,MAX_OFFERS)).fetchall()
+                for o in offers:
+                    books[o["item_id"]].append(o)
+                for i,q in pairs:
+                    if i in vendors:
+                        mixed=purchase_quote(books[i],q,vendors[i])
+                        costs[i,q]=mixed["cost"]
+                        if mixed["vendor_quantity"]:
+                            vendor_used.add((i,q))
     rows=[]
     for r in records:
         d=r["definition"]; item=product(d); info=names.get(item,{})
         result=quote(with_visual_cooldown(d,r.get("visual_lines")),prices,costs,fee_bps,current=fresh(shot))
-        result.update(recipe_id=r["recipe_id"],definition=d,name=label(r),recipe_name=d.get("name"),
+        result.update(vendor_materials=sum((m["item_id"],m["quantity"]) in vendor_used for m in d.get("reagents") or []),recipe_id=r["recipe_id"],definition=d,name=label(r),recipe_name=d.get("name"),
                       product_name=info.get("name_de") or info.get("name_en") or (f"Item #{item}" if item else None),
                       memberships=d["memberships"])
         if status=="all" or result["status"]==status or (status=="cooldown" and result["cooldown_restricted"]) or (status=="incomplete" and result["status"] not in {"profitable","unprofitable"}):

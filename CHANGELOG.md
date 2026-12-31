@@ -1,3 +1,7 @@
+## 2.0.0rc15
+
+- Local, explicitly attributed merchant purchase offers (initial five verified Forever materials). Compare AH and vendor reference unit prices on market/item pages and use bounded mixed AH/vendor purchase quotes in recipe and crafting profitability calculations. Merchant stock, faction and conditions must be verified; no inference from sell-to-vendor price. No complete vendor catalogue claim; personal reputation and actual inventory may differ.
+
 ## 2.0.0rc14
 
 - Render exactly one framed recipe output item with local icon, rarity and available tooltip data. Exclude transmutations and explicitly cooldown-limited recipes from automatic intermediate crafting; single-craft conditional profit remains separate from the standard ranking. Preserve positively verified cooldown flags across secondary-locale repairs. No guessed cooldown duration.

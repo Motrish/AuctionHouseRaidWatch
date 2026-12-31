@@ -63,3 +63,23 @@ class RuntimeCraftTests(unittest.TestCase):
         self.assertFalse(plan_recipe(root,1,book,{2:[alternative]})["complete"])
         root["mechanics_issue"]=True
         self.assertFalse(plan_recipe(root,1,lambda _: [{"route":"commodity","quantity":10,"unit_price":2}],{})["complete"])
+
+    def test_vendor_and_ah_mixed_costs_and_stock(self):
+        from auctionhouse.vendor_prices import vendor_offer, purchase_quote, lowest_purchase
+        vendor=vendor_offer(14341)
+        self.assertIsNotNone(vendor)
+        unit=vendor["copper"]
+        self.assertIsNone(vendor_offer(251469))  # gated learning item
+        self.assertEqual(lowest_purchase(vendor,1,False)["source"],"Händler")
+        self.assertEqual(lowest_purchase(vendor,1,True)["source"],"AH")
+        rows=[{"route":"auction","quantity":100,"buyout_total":unit*20,"unit_price":None},
+              {"route":"commodity","quantity":2,"unit_price":unit//2,"buyout_total":unit}]
+        result=plan_recipe(recipe(1,10,1,[(14341,4)]),1,lambda _:rows,{},vendor_lookup=vendor_offer)
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["cost"],2*(unit//2)+2*unit)
+        self.assertEqual([p["quantity"] for p in result["purchases"]],[2,2])
+        self.assertEqual(result["purchases"][1]["source"],"vendor")
+        self.assertEqual(rows[1]["quantity"],2)
+        self.assertEqual(purchase_quote([],4,vendor)["cost"],4*unit)
+        self.assertIsNone(purchase_quote([],4))
+        self.assertEqual(purchase_quote([{"route":"auction","quantity":5,"buyout_total":unit,"unit_price":None}],2,vendor)["surplus"],3)
