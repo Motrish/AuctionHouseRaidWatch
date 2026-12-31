@@ -142,10 +142,16 @@ def create_app(settings=None):
             if full:
                 rows,total,_=market_read.page(c,s,full,{"sort":"units","min_units":"1"})
                 state,run=recipe_read.current(c)
-                report=latest_analysis(c,s,"market","all")
+                from .full_market_ai import latest_report
+                report=latest_report(c,s)
+                historical_report=not report
+                if historical_report:
+                    report=latest_analysis(c,s,"market","all")
+                report_cards=recipe_read.names(c,[entry["item_id"] for entry in report["payload"].get("items",[])] if report and not historical_report else [],
+                    {"id":report["observation_id"]} if report and not historical_report else None)
                 posts=c.execute("SELECT title,url,published_at FROM news ORDER BY published_at DESC LIMIT 5").fetchall()
                 return render_template("market_dashboard.html",shot=full,fresh=market_read.fresh(full),
-                    rows=rows[:15],total=total,state=state,run=run,report=report,posts=posts)
+                    rows=rows[:15],total=total,state=state,run=run,report=report,historical_report=historical_report,report_cards=report_cards,posts=posts)
             shot,rows=overview(c,s,catalog)
             report=latest_analysis(c,s,"market","all")
             fresh=is_fresh(shot)
@@ -476,7 +482,13 @@ def create_app(settings=None):
         with connect(s) as c:
             tasks=task_list(c,s)
             usage=c.execute("SELECT calls FROM ai_usage WHERE day=(now() AT TIME ZONE 'UTC')::date").fetchone()
-            last_analysis=c.execute("SELECT max(created_at) AS at FROM analyses WHERE market=%s AND provider=%s AND model=%s",(s.market,s.provider,s.model)).fetchone()["at"]
+            last_analysis=c.execute("""SELECT greatest(
+                (SELECT max(created_at) FROM analyses WHERE market=%s AND provider=%s AND model=%s),
+                (SELECT max(created_at) FROM full_market_ai_reports WHERE market=%s AND provider=%s AND model=%s)
+                ) AS at""",(s.market,s.provider,s.model,s.market,s.provider,s.model)).fetchone()["at"]
+            full_ai=c.execute("""SELECT observation_id,source_at,created_at,eligible_count,selected_count
+                FROM full_market_ai_reports WHERE market=%s AND provider=%s AND model=%s
+                ORDER BY created_at DESC LIMIT 1""",(s.market,s.provider,s.model)).fetchone()
             visual_count=c.execute("SELECT count(*) AS n FROM item_visual_metadata WHERE region=%s AND locale=%s AND icon_url IS NOT NULL",(s.region,s.item_locale)).fetchone()["n"]
             verified=c.execute("SELECT count(*) AS n FROM item_metadata WHERE region=%s AND locale=%s AND name IS NOT NULL",(s.region,s.item_locale)).fetchone()["n"]
             full=market_read.snapshot(c,s)
@@ -505,7 +517,7 @@ def create_app(settings=None):
               FROM market_items""").fetchone()
         return render_template("system.html",local_assets=local_assets,recipe_visual_coverage=recipe_visual_coverage,settings=s,recipe_coverage=recipe_coverage,metadata_counts=metadata_counts,tasks=[display_task(t,s.ai_enabled) for t in tasks],provider=PROVIDERS[s.provider],
             model=s.model,limit=s.ai_daily_limit,usage=usage,ai_issue=s.ai_issue,key_env=s.ai_key_env,
-            last_analysis=last_analysis,verified_names=verified,tracked_count=len(catalog),
+            last_analysis=last_analysis,full_ai=full_ai,verified_names=verified,tracked_count=len(catalog),
             item_locale=s.item_locale,visual_count=visual_count,full=full,market_job=market_job,recipe_job=recipe_job,direct_run=direct_run,diagnostics=diagnostics,full_enabled=s.full_market_enabled,recipe_enabled=s.recipes_enabled,forever_icon_count=sum(bool(forever_icon_url(i)) for i in catalog))
 
     return app

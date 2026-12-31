@@ -241,6 +241,19 @@ MIGRATIONS = (
                   (body IS NOT NULL AND mime IS NOT NULL AND digest IS NOT NULL))
         );
     """),
+    (10, "full_market_ai_reports", """
+        CREATE TABLE full_market_ai_reports (
+            market text NOT NULL CHECK(market='eu:2:111'),
+            observation_id bigint NOT NULL REFERENCES full_market_observations(id),
+            provider text NOT NULL, model text NOT NULL,
+            source_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+            eligible_count bigint NOT NULL CHECK(eligible_count>0),
+            selected_count integer NOT NULL CHECK(selected_count BETWEEN 1 AND 30 AND selected_count<=eligible_count),
+            payload jsonb NOT NULL,
+            PRIMARY KEY(market,observation_id,provider,model)
+        );
+        CREATE INDEX full_market_ai_recent ON full_market_ai_reports(market,created_at DESC);
+    """),
 )
 
 

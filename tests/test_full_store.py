@@ -96,6 +96,38 @@ class FullStoreIntegration(unittest.TestCase):
         self.assertEqual(costs,{(20725,1):50,(20725,2):101,(20725,3):101})
         self.assertEqual(vendor,set())
 
+    def test_full_market_ai_uses_new_ids_and_one_report_per_observation(self):
+        from unittest.mock import patch
+        from auctionhouse.full_capture import make_capture
+        from test_full_capture import actual,commodity,headers
+        from auctionhouse.db import connect
+        from auctionhouse.full_market_ai import generate,latest_report
+        for offset,price in ((-4,100),(-3,110),(-2,120),(-1,130),(0,70)):
+            at=AT+timedelta(days=offset)
+            goods=commodity(price)
+            goods["auctions"][0]["quantity"]=15
+            save_full_market(self.s,make_capture(actual(),headers(at),at+timedelta(minutes=1),
+                goods,headers(at),at+timedelta(minutes=1)))
+        s=replace(self.s,provider="nvidia",model="fixture-only",ai_key="fixture")
+        with (patch("auctionhouse.market_read.now",return_value=AT+timedelta(minutes=2)),
+              patch("auctionhouse.full_market_ai.market_report",return_value={"summary":"Fixture","items":[{"item_id":999999,"advice":"buy","reason":"Fixture reason"}]}) as model):
+            self.assertIn("Stored",generate(s))
+            self.assertIn("already interpreted",generate(s))
+            self.assertEqual(model.call_count,1)
+            rows=model.call_args.args[1]
+            self.assertEqual([r["item_id"] for r in rows],[999999])
+            self.assertEqual(rows[0]["signal"],"buy")
+        with connect(s) as c:
+            report=latest_report(c,s)
+            self.assertEqual((report["selected_count"],report["eligible_count"]),(1,1))
+            self.assertEqual(c.execute("SELECT count(*) n FROM analyses").fetchone()["n"],0)
+        self.assertIn("KI deaktiviert",generate(replace(s,ai_key="")))
+        from auctionhouse.app import create_app
+        client=create_app(s).test_client()
+        self.assertIn("1 von 1 geeigneten Items ausgewertet",client.get("/").get_data(as_text=True))
+        self.assertIn("Fixture reason",client.get("/").get_data(as_text=True))
+        self.assertIn("Letzter Vollmarktbericht",client.get("/system").get_data(as_text=True))
+
     def test_watchlist_bounded_historical_comparisons(self):
         from auctionhouse.app import create_app
         for offset,price in ((-8,90),(-6,120),(-3,150),(-1,180),(0,210)):

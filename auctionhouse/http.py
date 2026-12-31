@@ -1,5 +1,7 @@
 """Bounded HTTP transport. Refuse redirects, never log credentials or bodies."""
 import json
+import socket
+import ssl
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -9,9 +11,10 @@ from .item_visuals import safe_icon_url, WOWHEAD_ICON_HOST
 import re
 
 class TransportError(RuntimeError):
-    def __init__(self, message, *, retry_after=0):
+    def __init__(self, message, *, retry_after=0, connection_kind=None):
         super().__init__(message)
         self.retry_after=retry_after
+        self.connection_kind=connection_kind
 
 def retry_after_seconds(headers, current=None):
     """Bounded HTTP Retry-After (delta seconds or aware HTTP date)."""
@@ -65,8 +68,14 @@ def request(url, *, headers=None, data=None, limit=64*1024*1024, timeout=30):
             return payload, response.headers
     except HTTPError as exc:
         raise TransportError(f"Upstream HTTP {exc.code}",retry_after=retry_after_seconds(exc.headers) if exc.code in (429,500,502,503,504) else 0) from None
-    except (URLError, TimeoutError, OSError):
-        raise TransportError("Upstream connection failed") from None
+    except (URLError, TimeoutError, OSError) as exc:
+        reason=exc.reason if isinstance(exc,URLError) else exc
+        kind=("timeout" if isinstance(reason,TimeoutError) else
+              "dns" if isinstance(reason,socket.gaierror) else
+              "tls" if isinstance(reason,ssl.SSLError) else
+              "refused" if isinstance(reason,ConnectionRefusedError) else
+              "reset" if isinstance(reason,ConnectionResetError) else "network")
+        raise TransportError("Upstream connection failed",connection_kind=kind) from None
 
 def json_request(url, **kwargs):
     payload, headers = request(url, **kwargs)

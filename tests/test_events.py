@@ -63,3 +63,18 @@ class EventTests(unittest.TestCase):
                 ask(s,"news",{})
             self.assertEqual(spend.call_count,1)
             self.assertEqual(request.call_count,1)
+
+    def test_ai_input_limit_and_safe_connection_kind(self):
+        from types import SimpleNamespace
+        from auctionhouse.ai import ask
+        from auctionhouse.http import TransportError
+        s=SimpleNamespace(provider="nvidia",model="fixture-only",ai_enabled=True,ai_key="fixture")
+        with (patch("auctionhouse.ai._pause_until",{}),
+              patch("auctionhouse.ai.spend",return_value=True) as spend,
+              patch("auctionhouse.ai.json_request",side_effect=TransportError("Upstream connection failed",connection_kind="timeout"))):
+            with self.assertRaisesRegex(TransportError,"input exceeds"):
+                ask(s,"market",{"large":"x"*300000})
+            spend.assert_not_called()
+            with self.assertRaisesRegex(TransportError,"connection failed \\(timeout\\)"):
+                ask(s,"market",{})
+            spend.assert_called_once()
