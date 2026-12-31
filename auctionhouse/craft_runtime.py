@@ -2,6 +2,7 @@
 from copy import deepcopy
 from math import ceil
 from .market_read import fresh
+from .vendor_prices import purchase_quote, vendor_offer
 from .craft_constraints import restricted, with_visual_cooldown
 
 MAX_ITEMS=80
@@ -19,7 +20,7 @@ def yield_min(recipe):
     return qty["minimum"] if qty else None
 
 
-def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=500, price=None, is_fresh=False):
+def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=500, price=None, is_fresh=False, vendor_lookup=None):
     if type(quantity) is not int or not 1<=quantity<=10000 or mode not in {"buy","best"} or not 0<=fee_bps<=10000:
         raise ValueError("Invalid craft request")
     root_restricted=restricted(recipe)
@@ -42,30 +43,30 @@ def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=
         rem-=use
         state["stock"][item]=stock-use
         cost=0
-        bought=0
+        node={"item_id":item,"quantity":amount,"method":"buy","cost":0,"children":[]}
         if rem:
             rows=state["book"].setdefault(item,inventory(item))
-            for o in rows:
-                if not rem:
-                    break
-                available=o["quantity"]
-                if not available:
-                    continue
-                take=min(rem,available) if o["route"]=="commodity" else available
-                amount_paid=take*o["unit_price"] if o["route"]=="commodity" else o["buyout_total"]
-                o["quantity"]-=take
-                cost+=amount_paid
-                bought+=take
-                consumed=min(rem,take)
-                rem-=consumed
-                state["stock"][item]+=take-consumed
-            if bought:
-                line=state["purchases"].setdefault(item,{"item_id":item,"quantity":0,"cost":0})
-                line["quantity"]+=bought
-                line["cost"]+=cost
-        if rem:
-            return None
-        return {"item_id":item,"quantity":amount,"method":"buy","cost":cost,"children":[]}
+            vendor=vendor_lookup(item) if vendor_lookup else None
+            quote=purchase_quote(rows,rem,vendor)
+            if quote is None:
+                return None
+            for idx,take in quote["takes"]:
+                rows[idx]["quantity"]-=take
+            state["stock"][item]+=quote["surplus"]
+            cost=quote["cost"]
+            if quote["ah_quantity"]:
+                line=state["purchases"].setdefault((item,"ah"),{"item_id":item,"quantity":0,"cost":0})
+                line["quantity"]+=quote["ah_quantity"]
+                line["cost"]+=quote["ah_cost"]
+            if quote["vendor_quantity"]:
+                line=state["purchases"].setdefault((item,"vendor"),{"item_id":item,"quantity":0,"cost":0,
+                    "source":"vendor","vendor":vendor["vendor"],"location":vendor["location"],
+                    "source_url":vendor["source"],"unit_price":vendor["copper"]})
+                line["quantity"]+=quote["vendor_quantity"]
+                line["cost"]+=quote["vendor_cost"]
+                node.update(vendor_quantity=quote["vendor_quantity"],ah_quantity=quote["ah_quantity"])
+        node["cost"]=cost
+        return node
 
     def craft(r, amount, state, ancestors, level):
         qty=yield_min(r)
@@ -128,7 +129,7 @@ def plan_recipe(recipe, quantity, lookup, alternatives, *, mode="best", fee_bps=
     node=craft(recipe,quantity,state,set(),0)
     if node is None:
         return {"complete":False,"cooldown_restricted":root_restricted,
-                "reason":"Unbekannte Rezeptmechanik oder nicht genügend AH-Angebote. Transmutationen und Rezepte mit Abklingzeit werden nicht automatisch als Zwischenprodukte hergestellt."}
+                "reason":"Unbekannte Rezeptmechanik oder nicht genügend belegte AH-/Händlerangebote. Transmutationen und Rezepte mit Abklingzeit werden nicht automatisch als Zwischenprodukte hergestellt."}
     cost=node["cost"]
     units=node["produced"]
     gross=price*units if price is not None and is_fresh else None
@@ -169,7 +170,7 @@ def output_price(c,sid,item,basis):
         raise ValueError("Invalid price basis")
     return row["price"] if row else None
 
-def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum"):
+def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum",vendor_lookup=vendor_offer):
     if not shot:
         return {"complete":False,"reason":"Kein vollständiger Marktsnapshot verfügbar"}
     # One repeatable-read transaction should be held by the HTTP caller. No upstream calls.
@@ -210,7 +211,7 @@ def calculate(c,shot,recipe,run_id,quantity,mode,fee_bps,basis="minimum"):
     output=product(recipe)
     price=output_price(c,sid,output,basis)
     try:
-        return {**plan_recipe(recipe,quantity,lookup,alternatives,mode=mode,fee_bps=fee_bps,price=price,is_fresh=fresh(shot)),
+        return {**plan_recipe(recipe,quantity,lookup,alternatives,mode=mode,fee_bps=fee_bps,price=price,is_fresh=fresh(shot),vendor_lookup=vendor_lookup),
                 "observation_id":sid,"recipe_run_id":run_id,"basis":basis}
     except ValueError as exc:
         return {"complete":False,"reason":str(exc)}

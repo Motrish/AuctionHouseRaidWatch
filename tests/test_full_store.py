@@ -126,6 +126,11 @@ class FullStoreIntegration(unittest.TestCase):
             self.assertEqual(rows[0]["cost"],100)
             self.assertEqual(rows[0]["price"],34)
             self.assertEqual(rows[0]["unit_cost"],100)
+            vendor=lambda i: {"copper":30} if i==999999 else None
+            vendor_rows,*_=opportunities(c,recipe_run,snapshot(c,self.s),{"status":"all"},500,vendor_lookup=vendor)
+            self.assertEqual(vendor_rows[0]["cost"],60)
+            self.assertEqual(vendor_rows[0]["vendor_materials"],1)
+
         market=client.get("/api/v2/items?q=20725").json
         self.assertEqual(market["total"],1)
         self.assertEqual(market["items"][0]["minimum"],34)

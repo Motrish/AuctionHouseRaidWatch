@@ -11,6 +11,7 @@ from .config import load
 from .item_visuals import forever_icon_url,representative_rows
 from .local_assets import icon_path,PLACEHOLDER
 from .acquisition import wowhead_item,item_sources,recipe_source
+from .vendor_prices import vendor_offer,lowest_purchase
 from .recipe_visuals import example_item_lines,example_item_name
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
@@ -20,10 +21,12 @@ from .presentation import TASK_NAMES,EVENT_TYPES,STAGES,DIRECTIONS,PROVIDERS,FAC
 def create_app(settings=None):
     s=settings or load()
     catalog=load_catalog()
+    from .market_read import MARKET
+    vendor_lookup=vendor_offer if s.market==MARKET else lambda _: None
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=2048
     app.jinja_env.globals.update(version=__version__,market_label=f"{s.region.upper()} · {'PvE' if s.ruleset==2 else f'Ruleset {s.ruleset}'} · {FACTIONS[s.faction]}",ai_enabled=s.ai_enabled,
-        icon_path=icon_path,item_quality=item_quality,quality_class=quality_class,example_item_lines=example_item_lines,example_item_name=example_item_name,wowhead_item=wowhead_item,item_sources=item_sources,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
+        icon_path=icon_path,item_quality=item_quality,quality_class=quality_class,example_item_lines=example_item_lines,example_item_name=example_item_name,wowhead_item=wowhead_item,item_sources=item_sources,vendor_offer=vendor_lookup,lowest_purchase=lowest_purchase,category_labels=CATEGORY_LABELS,all_filter_icon={"item_id":4496,"icon_url":forever_icon_url(4496)},representative_rows=representative_rows,event_types=EVENT_TYPES,stages=STAGES,directions=DIRECTIONS)
 
     def operator_authenticated():
         # Authentication is independent of request Origin and proxy headers.
@@ -188,7 +191,7 @@ def create_app(settings=None):
                 c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 state,run=recipe_read.current(c)
                 shot=market_read.snapshot(c,s)
-                rows,total,page,prof,status,sort=opportunities(c,run,shot,request.args,fee)
+                rows,total,page,prof,status,sort=opportunities(c,run,shot,request.args,fee,vendor_lookup=vendor_lookup)
                 cards,_=recipe_read.recipe_cards(c,rows,shot,run["id"] if run else None,prefer_output_quality=True)
         except (ValueError,TypeError):
             abort(400)
@@ -417,7 +420,7 @@ def create_app(settings=None):
             if row is None:
                 abort(404)
             full=market_read.snapshot(c,s)
-            result=calculate(c,full,row["definition"],run["id"],quantity,mode,fee,basis)
+            result=calculate(c,full,row["definition"],run["id"],quantity,mode,fee,basis,vendor_lookup=vendor_lookup)
             ids=set(row["item_ids"])
             ids.update(recipe_read.calculation_item_ids(result))
             cards,visual_names=recipe_read.recipe_cards(c,[row],full,run["id"])

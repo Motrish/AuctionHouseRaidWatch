@@ -1,0 +1,62 @@
+{
+  "scope": "forever-eu-pve-alliance",
+  "checked": "2026-12-31",
+  "pricing": "Observed reference purchase prices; personal reputation discounts may differ. No sell-to-vendor values.",
+  "items": {
+    "2320": [
+      {
+        "vendor": "Leonard Porter",
+        "location": "Westliche Pestländer",
+        "copper": 9,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=2320/coarse-thread"
+      }
+    ],
+    "2321": [
+      {
+        "vendor": "Shandrina",
+        "location": "Ashenvale",
+        "copper": 90,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=2321/fine-thread"
+      }
+    ],
+    "4291": [
+      {
+        "vendor": "Shandrina",
+        "location": "Ashenvale",
+        "copper": 450,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=4291/silken-thread"
+      }
+    ],
+    "8343": [
+      {
+        "vendor": "Qia",
+        "location": "Winterquell",
+        "copper": 1900,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=8343/heavy-silken-thread"
+      }
+    ],
+    "14341": [
+      {
+        "vendor": "Leonard Porter",
+        "location": "Westliche Pestländer",
+        "copper": 4500,
+        "bundle": 1,
+        "stock": "unlimited",
+        "alliance": true,
+        "source": "https://www.wowhead.com/forever/item=14341/rune-thread"
+      }
+    ]
+  }
+}
