@@ -142,3 +142,46 @@ class BlizzardCaptureTests(unittest.TestCase):
         c.docs["/data/wow/recipe/345"]=TransportError("Upstream HTTP 429",retry_after=60)
         with self.assertRaises(TransportError):
             capture(c,approved=True,allow_partial=True)
+
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_runtime_transient_500_retries_with_same_budget(self, sleep):
+        client=Client()
+        original=client.get
+        def flaky(path, **kwargs):
+            if path.endswith("/345") and not any(p==path for p,_,_ in client.calls):
+                client.calls.append((path,kwargs["namespace"],kwargs["locale"]))
+                raise TransportError("Upstream HTTP 500", retry_after=5)
+            return original(path,**kwargs)
+        client.get=flaky
+        result=capture(client,approved=True,allow_partial=True)
+        self.assertEqual(result["request_count"],7)
+        self.assertEqual(len(result["records"]),2)
+        sleep.assert_any_call(5)
+        for error,attempts in [(TransportError("Upstream HTTP 500"),3),
+                               (TransportError("Upstream HTTP 503",retry_after=60),1),
+                               (TransportError("Upstream HTTP 429",retry_after=60),1)]:
+            client=Client()
+            client.docs["/data/wow/recipe/345"]=error
+            with self.assertRaises(TransportError):
+                capture(client,approved=True,allow_partial=True)
+            self.assertEqual(sum(p.endswith("/345") for p,_,_ in client.calls),attempts)
+
+    @patch("auctionhouse.recipe_blizzard.time.sleep")
+    def test_incomplete_nonmalformed_recipe_repairs_only_missing_fields(self, _):
+        client=Client()
+        original=client.get
+        def second_locale(path, **kwargs):
+            doc,headers=original(path,**kwargs)
+            if path.endswith("/345"):
+                doc.pop("crafted_quantity")
+                if kwargs["locale"]=="en_GB":
+                    doc["crafted_quantity"]={"value":2}
+                    doc["cooldown"]={"seconds":3600}
+            return doc,headers
+        client.get=second_locale
+        report=capture(client,approved=True,locale="de_DE",allow_partial=True,fallback_budget=2)
+        row=report["records"][0]
+        self.assertEqual(row["crafted_quantity"],{"minimum":2,"maximum":2})
+        self.assertEqual(row["reagents"],[{"item_id":8,"quantity":3}])
+        self.assertNotIn("missing_fields",row)
+        self.assertTrue(row["cooldown_limited"])

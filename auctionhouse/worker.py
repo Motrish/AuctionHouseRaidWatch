@@ -9,7 +9,7 @@ from .db import (connect,initialize,save_snapshot,due,record_task,overview,lates
 from .blizzard import Blizzard
 from .market_runtime import capture_runtime, refresh_market_metadata
 from .recipe_visuals import refresh_recipe_visuals
-from .ai import market_report
+from .ai import market_report, require_provider_ready
 from .news import forum_posts,hotfix_post,reconcile_news
 from .events import process_news,process_checks
 from .http import TransportError
@@ -60,6 +60,7 @@ def item_jobs(s,catalog):
              AND state='pending' AND next_attempt<=now() ORDER BY created_at LIMIT 3""",(s.market,shot["id"],s.provider,s.model)).fetchall()
     lookup={r["item_id"]:r for r in rows}
     for job in jobs:
+        require_provider_ready(s)
         i=job["item_id"]
         with connect(s) as c:
             c.execute("""UPDATE item_jobs SET attempts=attempts+1,next_attempt=now()+interval '10 minutes',

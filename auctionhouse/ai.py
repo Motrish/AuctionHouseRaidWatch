@@ -1,5 +1,7 @@
 """Provider adapter. Only server-selected data, no tools, bounded cost and schema validation."""
 import json
+import math
+import time
 from .http import json_request,TransportError
 from .db import spend
 
@@ -9,9 +11,34 @@ ENDPOINTS={
  "nvidia":"https://integrate.api.nvidia.com/v1/chat/completions"
 }
 
+# Worker-local circuit breaker shared by market, item and news AI tasks.
+# Credentials and response bodies are never stored. Restart clears cooldown;
+# the persistent daily budget still limits every actual attempted API call.
+_pause_until={}
+def provider_pause_remaining(s):
+    return max(0,math.ceil(_pause_until.get((s.provider,s.model),0)-time.monotonic()))
+
+def require_provider_ready(s):
+    delay=provider_pause_remaining(s)
+    if delay:
+        raise TransportError(f"AI provider backoff active ({delay} s)",retry_after=delay)
+
+def pause_provider(s,exc):
+    message=str(exc)
+    if message in ("Upstream HTTP 401","Upstream HTTP 403"):
+        delay=3600
+    elif message in ("Upstream connection failed","Upstream HTTP 429","Upstream HTTP 500",
+                     "Upstream HTTP 502","Upstream HTTP 503","Upstream HTTP 504"):
+        delay=300
+    else:
+        return
+    key=(s.provider,s.model)
+    _pause_until[key]=max(_pause_until.get(key,0),time.monotonic()+max(delay,exc.retry_after))
+
 def ask(s,task,payload):
     if not s.ai_enabled:
         raise TransportError("AI disabled or model/key missing")
+    require_provider_ready(s)
     if not spend(s):
         raise TransportError("Daily AI call budget reached")
     system=("You analyze World of Warcraft Forever virtual auction prices. Answer ONLY with a JSON object. "
@@ -20,8 +47,12 @@ def ask(s,task,payload):
       "State insufficient evidence when appropriate. "+task)
     body={"model":s.model,"messages":[{"role":"system","content":system},
           {"role":"user","content":json.dumps(payload,default=str,ensure_ascii=False)}]}
-    doc,_=json_request(ENDPOINTS[s.provider],headers={"Authorization":"Bearer "+s.ai_key,"Content-Type":"application/json"},
-                       data=json.dumps(body).encode(),limit=1024*1024,timeout=60)
+    try:
+        doc,_=json_request(ENDPOINTS[s.provider],headers={"Authorization":"Bearer "+s.ai_key,"Content-Type":"application/json"},
+                           data=json.dumps(body).encode(),limit=1024*1024,timeout=60)
+    except TransportError as exc:
+        pause_provider(s,exc)
+        raise
     try:
         text=doc["choices"][0]["message"]["content"]
         if not isinstance(text,str) or len(text)>30000:

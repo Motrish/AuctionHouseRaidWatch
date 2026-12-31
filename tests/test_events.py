@@ -45,3 +45,21 @@ class EventTests(unittest.TestCase):
         with patch("auctionhouse.ai.ask",return_value={"summary":"Summary","items":[{"item_id":1,"advice":"buy","reason":"fake"},{"item_id":1,"advice":"normal","reason":"correct"},{"item_id":999,"advice":"normal","reason":"fake"}]}):
             out=market_report(None,[{"item_id":1,"signal":"normal"}],"item")
         self.assertEqual(out["items"],[{"item_id":1,"advice":"normal","reason":"correct"}])
+
+
+    def test_ai_provider_failure_pauses_all_tasks_without_extra_quota(self):
+        from types import SimpleNamespace
+        from auctionhouse.ai import ask,provider_pause_remaining
+        from auctionhouse.http import TransportError
+        s=SimpleNamespace(provider="nvidia",model="fixture-only",ai_enabled=True,ai_key="fixture")
+        with (patch("auctionhouse.ai._pause_until",{}),
+              patch("auctionhouse.ai.time.monotonic",return_value=100),
+              patch("auctionhouse.ai.spend",return_value=True) as spend,
+              patch("auctionhouse.ai.json_request",side_effect=TransportError("Upstream HTTP 429",retry_after=600)) as request):
+            with self.assertRaises(TransportError):
+                ask(s,"market",{})
+            self.assertEqual(provider_pause_remaining(s),600)
+            with self.assertRaisesRegex(TransportError,"backoff active"):
+                ask(s,"news",{})
+            self.assertEqual(spend.call_count,1)
+            self.assertEqual(request.call_count,1)
