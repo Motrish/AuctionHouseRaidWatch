@@ -81,6 +81,21 @@ class FullStoreIntegration(unittest.TestCase):
             self.assertEqual(c.execute("SELECT count(*) n FROM full_market_observations").fetchone()["n"],1)
             self.assertEqual(c.execute("SELECT count(*) n FROM full_market_offers").fetchone()["n"],2)
 
+    def test_direct_purchase_quotes_choose_smaller_auction_stack(self):
+        from auctionhouse.full_capture import make_capture
+        from test_full_capture import actual,commodity,headers
+        from auctionhouse.db import connect
+        from auctionhouse.market_read import snapshot
+        from auctionhouse.craft_opportunities import direct_purchase_costs
+        regular=actual()
+        regular["auctions"].append({"id":3,"item":{"id":20725},"quantity":1,"buyout":50})
+        save_full_market(self.s,make_capture(regular,headers(),AT+timedelta(minutes=1),
+            commodity(),headers(),AT+timedelta(minutes=1)))
+        with connect(self.s) as c:
+            costs,vendor=direct_purchase_costs(c,snapshot(c,self.s),[(20725,1),(20725,2),(20725,3),(20725,5)],None)
+        self.assertEqual(costs,{(20725,1):50,(20725,2):101,(20725,3):101})
+        self.assertEqual(vendor,set())
+
     def test_live_read_portal_and_direct_recipe_revision(self):
         from auctionhouse.app import create_app
         from auctionhouse.db import connect,now

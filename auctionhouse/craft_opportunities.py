@@ -7,7 +7,7 @@ No external calls or database writes on page load.
 from .craft_runtime import product,yield_min,MAX_OFFERS
 from .craft_constraints import restricted, with_visual_cooldown
 from .market_read import PAGE_SIZE,fresh
-from .vendor_prices import vendor_offer,purchase_quote
+from .vendor_prices import vendor_offer,purchase_quote,MAX_EXACT_QUANTITY
 
 SORTS={
     "profit":lambda r:r["profit"],
@@ -54,8 +54,13 @@ def direct_purchase_costs(c,shot,pairs,vendor_lookup=vendor_offer):
     if not shot:
         return costs,vendor_used
     sid=shot["observation_id"]
-    if pairs:
-        # One indexed lookup per distinct reagent + amount, not per recipe.
+    pairs=sorted(set(pairs))
+    vendors={i:vendor_lookup(i) for i in {i for i,_ in pairs} if vendor_lookup}
+    vendors={i:o for i,o in vendors.items() if o}
+    exact=[(i,q) for i,q in pairs if q<=MAX_EXACT_QUANTITY or i in vendors]
+    large=[(i,q) for i,q in pairs if q>MAX_EXACT_QUANTITY and i not in vendors]
+    if large:
+        # Large AH-only quantities retain the bounded, disclosed prefix curve.
         # Pay the full auction stack; commodities can be bought individually.
         results=c.execute("""WITH needs AS (
             SELECT * FROM unnest(%s::integer[],%s::bigint[]) AS n(item_id,amount)
@@ -74,28 +79,28 @@ def direct_purchase_costs(c,shot,pairs,vendor_lookup=vendor_offer):
                 ORDER BY effective,o.auction_id,o.route LIMIT %s
               ) b
             ) curve WHERE prior<n.amount
-          ) q WHERE q.cost IS NOT NULL""",([i for i,_ in pairs],[q for _,q in pairs],sid,MAX_OFFERS)).fetchall()
+          ) q WHERE q.cost IS NOT NULL""",([i for i,_ in large],[q for _,q in large],sid,MAX_OFFERS)).fetchall()
         costs={(r["item_id"],r["amount"]):int(r["cost"]) for r in results}
-        # Only known unrestricted vendor materials need the mixed quote.
-        vendors={i:vendor_lookup(i) for i in {i for i,_ in pairs} if vendor_lookup}
-        vendors={i:o for i,o in vendors.items() if o}
-        if vendors:
-            books={i:[] for i in vendors}
-            offers=c.execute("""SELECT n.item_id,b.route,b.quantity,b.unit_price,b.buyout_total
-                FROM unnest(%s::integer[]) AS n(item_id) CROSS JOIN LATERAL (
-                SELECT o.route,o.quantity,o.unit_price,o.buyout_total,o.auction_id,ceil(o.buyout_total::numeric/o.quantity) AS effective
-                FROM full_market_offers o JOIN full_market_variant_history v USING(observation_id,item_id,variant_key)
-                WHERE o.observation_id=%s AND o.item_id=n.item_id AND o.buyout_total IS NOT NULL AND v.variant='{}'
-                ORDER BY ceil(o.buyout_total::numeric/o.quantity),o.auction_id,o.route LIMIT %s
-                ) b ORDER BY n.item_id,b.effective,b.auction_id,b.route""",(list(vendors),sid,MAX_OFFERS)).fetchall()
-            for o in offers:
-                books[o["item_id"]].append(o)
-            for i,q in pairs:
-                if i in vendors:
-                    mixed=purchase_quote(books[i],q,vendors[i])
-                    costs[i,q]=mixed["cost"]
-                    if mixed["vendor_quantity"]:
-                        vendor_used.add((i,q))
+    if exact:
+        # One bounded book per distinct item for all exact quotes, rather than
+        # fetching or sorting the same auctions for every recipe amount.
+        books={i:[] for i,_ in exact}
+        offers=c.execute("""SELECT n.item_id,b.route,b.quantity,b.unit_price,b.buyout_total
+            FROM unnest(%s::integer[]) AS n(item_id) CROSS JOIN LATERAL (
+            SELECT o.route,o.quantity,o.unit_price,o.buyout_total,o.auction_id,ceil(o.buyout_total::numeric/o.quantity) AS effective
+            FROM full_market_offers o JOIN full_market_variant_history v USING(observation_id,item_id,variant_key)
+            WHERE o.observation_id=%s AND o.item_id=n.item_id AND o.buyout_total IS NOT NULL AND v.variant='{}'
+            ORDER BY ceil(o.buyout_total::numeric/o.quantity),o.auction_id,o.route LIMIT %s
+            ) b ORDER BY n.item_id,b.effective,b.auction_id,b.route""",(sorted(books),sid,MAX_OFFERS))
+        for o in offers:
+            books[o["item_id"]].append(o)
+        for i,q in exact:
+            mixed=purchase_quote(books[i],q,vendors.get(i))
+            if mixed is None:
+                continue
+            costs[i,q]=mixed["cost"]
+            if mixed["vendor_quantity"]:
+                vendor_used.add((i,q))
     return costs,vendor_used
 
 def opportunities(c,run,shot,args,fee_bps,vendor_lookup=vendor_offer):

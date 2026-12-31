@@ -84,6 +84,20 @@ class RuntimeCraftTests(unittest.TestCase):
         self.assertIsNone(purchase_quote([],4))
         self.assertEqual(purchase_quote([{"route":"auction","quantity":5,"buyout_total":unit,"unit_price":None}],2,vendor)["surplus"],3)
 
+    def test_ah_only_selects_cheaper_whole_stacks_and_mixed_commodities(self):
+        from auctionhouse.vendor_prices import purchase_quote
+        rows=[{"route":"auction","quantity":20,"buyout_total":100},
+              {"route":"auction","quantity":2,"buyout_total":18},
+              {"route":"commodity","quantity":1,"unit_price":12,"buyout_total":12}]
+        self.assertEqual(purchase_quote(rows,1)["cost"],12)
+        self.assertEqual(purchase_quote(rows,2)["cost"],18)
+        result=purchase_quote(rows,3)
+        self.assertEqual((result["cost"],result["ah_quantity"],result["surplus"]),(30,3,0))
+        self.assertEqual(result["takes"],[(1,2),(2,1)])
+        self.assertIsNone(purchase_quote(rows,24))
+        plan=plan_recipe(recipe(7,10,1,[(2,3)]),1,lambda _:rows,{},vendor_lookup=None)
+        self.assertEqual(plan["cost"],30)
+
     def test_vendor_bundle_exact_mixed_quote_and_surplus(self):
         from auctionhouse.vendor_prices import vendor_offer, purchase_quote, vendor_sources, vendor_coverage
         vendor=vendor_offer(3372)
