@@ -1,5 +1,7 @@
 # AuctionHouse – Grundlagen und Upgrade (Arbeitspaket #9)
 
+> **Aktueller Stand RC18:** Die folgenden Entscheidungen dokumentieren den ursprünglichen Architektur-/Migrationsstand. Die Vollmarkt- und Berufscollector sind inzwischen implementiert und live beobachtet; alte `tracked_catalog`-Reihen bleiben historisch korrekt. Das isolierte Upgrade-/Restore-Runbook bleibt gültig, jedoch ist der aktuelle Migrationsledger über den Code zu prüfen (nicht nur Version 1). Siehe [README](../README.md) und [RC18 Status](rc18-release-status.md).
+
 ## Abgrenzung
 
 Eigenständige Anwendung, festes Marktprofil `eu:2:111` (EU PvE Allianz). Die Zuordnung muss vor einem Live-Abruf weiterhin anhand des Blizzard-Index bestätigt werden. Keine importierten Daten anderer Märkte; keine Integration in fremde Anwendungen. Altmarktreihen werden nicht gelöscht oder umgedeutet. Der bisherige begrenzte Katalog bleibt bis #13 aktiv, ohne vollständige Marktdeckung vorzutäuschen.

@@ -1,5 +1,7 @@
 # Forever recipe ingestion (#10, #16, #17)
 
+> **Aktueller Stand RC18 (31.12.2026):** Der aktive Katalog wird ausschließlich direkt aus der offiziellen Blizzard-Forever-API erzeugt. Historische Quellenaudits, Converter und staging commands in diesem Dokument sind historische/isolierte Nachweise, keine freigegebenen aktiven Rezeptquellen. Aktuell gab es 2.495 direkte API-Rezepte und 30 quarantänisierte Mechaniklücken; der Bestand ist keine Spielvollständigkeitsgarantie. `/system` und `/professions?mechanics=1` zeigen den aktuellen Stand. Siehe [README](../README.md) und [RC18 Status](rc18-release-status.md). Fehlende Mechanik bleibt unbekannt; der Import hält einzeln validierte Felder und Fehlercodes bei Quarantäne fest. Kein Wowhead-/UmbralMarket-Rezeptfallback.
+
 ## Current decision — direct Blizzard only (29 December 2026)
 
 The active recipe source is exclusively the official Blizzard Game Data API in `static-forever-eu`. No UmbralMarket, Profit, Wowhead or client-export fallback or merge is permitted for the active recipe catalog. The older source-bundle commands and reports below are archived staging/audit tooling only, not the current publication contract. The 49 previous variants are only available via the explicit historical loader for tests/quote reproduction; the web app and worker use the item-only bootstrap until verified direct recipe publication exists. Historical database quotes are not deleted or rewritten.

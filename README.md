@@ -1,127 +1,95 @@
-# AuctionHouse 2.0 – Release Candidate 2
+# AuctionHouse 2.0 – Release Candidate 18
 
-**Stand: 30.12.2026.** Eigenständiges WoW-Forever-Auktionshaus, EU PvE Allianz. Live-Daten ausschließlich direkt aus Blizzard; kein UmbralMarket-Datenfeed.
+Eigenständiges, deutschsprachiges Auktionshaus für **WoW Forever, EU PvE Allianz** (Ruleset 2, Haus 111). [Live-Instanz](https://ah.motrish.de) · [Epic #8](https://github.com/Motrish/AuctionHouseRaidWatch/issues/8) · [Änderungen](CHANGELOG.md)
 
-## Betrieb und Upgrade
+## Aktueller Funktionsumfang
 
-Bestehende .env und PostgreSQL-Volumes unverändert behalten. `docker compose up -d --build` erstellt Web, Marktworker und separaten Rezeptworker. Migration 5 ist additiv; bisherige historische Tabellen bleiben erhalten. Vor einem Downgrade muss der ältere Code die neue Migration kennen oder eine separat gesicherte Datenbank wiederhergestellt werden. **Kein** unkontrolliertes Löschen eines Volumes. Die vorhandenen Blizzard-Zugangsdaten werden serverseitig wiederverwendet.
+- **Markt:** Beide offiziellen Blizzard-AH-Routen (regulär und Commodities), dynamische Item- und Variantenidentitäten, Suche, Filter, Angebotsstaffeln und Zeitreihen. Angebotspreise sind keine nachgewiesenen Verkaufspreise.
+- **Berufe:** Direktes Blizzard-Forever-Rezeptinventar mit Revisionen, Reagenzmengen, Ausgabe, Ausbeute, Rezeptdetails und Rückwärtsverwendung. Keine UmbralMarket-Marktdaten oder Wowhead-Rezeptmechanik. Fehlende Felder und Quarantäne bleiben sichtbar; kein Anspruch auf vollständiges Spielinventar.
+- **Crafting:** Materialkosten/Craft, Kosten/Stück, AH-Angebotspreis, modellierter Nettoerlös, Gewinn und ROI. Direkter Reagenzienkauf und begrenzte alternative Herstellung im Detailrechner. Abklingzeit-/Transmutationsrezepte nicht als unbegrenzt wiederholbare Zwischenprodukte behandeln.
+- **Händler:** Separat lokal belegte, kleine Forever-Händlerliste mit NPC, Ort, Preis, Packungsgröße, Fraktion/Bestand, Einschränkung und Quelllink. Nur bestätigte frei zugängliche Angebote kalkulieren; unbekannter Bestand oder Preis bedeutet nicht Nichtverfügbarkeit. Preise sind Referenzen ohne persönliche Rufrabatte.
+- **Bezugsquellen:** Separat gepflegte Fakten in `auctionhouse/data/acquisition.json` und `vendor_offers.json`. Wowhead Forever ist ein externer Link beim bewussten Klick und eine belegte Bezugs-/Medienreferenz, keine Markt- oder Rezeptmechanikquelle.
+- **Beobachtung:** Browserlokale Watchlist mit Varianten und Preisgrenzen, frische Snapshot-Alarme; keine serverseitigen Benachrichtigungen. Blueposts/optionale KI sind von der Preis- und Rezeptberechnung getrennt.
 
-- Metadaten: bounded queue, höchstens 48 IDs pro Minute und 25 s Bearbeitungszeit pro Batch (ein bereits begonnener Item-Abruf kann länger dauern); 429-Retry-After wird gespeichert. /system zeigt Sprach-/Icon-Abdeckung und ungeprüfte IDs.
-- `AH_FULL_MARKET_ENABLED=true` (Standard): vollständige EU-PvE-Allianz-Aufnahme mit beiden Routen und validiertem Index, bestehender Polling-Takt.
-- `AH_RECIPES_ENABLED=true` (Standard): dedizierter Worker, initialer Abgleich und täglich 03:00 Europa/Berlin; sonntags Vollabgleich. Da kein verifizierter inkrementeller API-Endpunkt bekannt ist, wird auch beim täglichen Lauf das offizielle Inventar traversiert. `AH_RECIPE_REQUEST_BUDGET=5000` begrenzt Abrufe; 350 ms Mindestabstand; Fehler verzögern den nächsten Versuch. `docker compose exec recipe-worker python -m auctionhouse.cli recipe-sync` zeigt die Planung read-only; mit `--apply` wird nur ein tatsächlich fälliger Lauf gestartet (kein Umgehen von Lock/Retry-After).
-- Beide Schalter können einzeln auf `false` gesetzt werden. Keine zusätzliche Quelle, keine erfundenen Daten. Bei Fehlern bleibt der letzte gültige Stand.
-- `/system`: Abdeckung, Importstatus, letzter Erfolg, Retry-Zeit, Rezeptänderungen sowie begrenztes, sanitisiertes Direktimport-Protokoll (JSON: `/system/diagnostics`); `/items`, `/professions`, `/watchlist` und `/api/v2/items`, `/api/v2/recipes` (paginierte Daten), `/api/v2/items/<id>`, `/api/v2/recipes/<id>`. Watchlist lokal im Browser.
-- Live-API-Verfügbarkeit und tatsächliche Spielabdeckung sind separat zu prüfen. Rezeptmechanik ohne offizielle Feldwerte bleibt unbekannt; keine Schätzung von Trainer-/Dropquellen. Rechner verwendet begrenzte Angebotsstaffel, unteilbare Auktionsstapel, konservative Ausbeute, konfigurierbare Gebührenannahme, begrenzte Rekursion (kein globaler Optimalitätsbeweis). Alte Rezepte sind nicht aktiv.
+### Lokale Icons und Tooltips
 
----
+`asset-worker` und Metadaten-/Rezeptworker laden Medien serverseitig, prüfen die Identität und speichern lokale Binärdaten bzw. Metadaten in PostgreSQL. Die Website liefert Icons über `/assets/items/<id>` und `/assets/recipes/<id>` aus; fehlende Icons erhalten einen lokalen Platzhalter. Tooltip-Texte und Item-Vorschauen kommen aus lokal gespeicherten Daten, mit sichtbarer Unbekannt-Kennzeichnung bei fehlenden Feldern. Alte Wowhead-Widget- und CDN-Browser-Einbettungen sind entfernt. Ein Aufruf, Hover oder Fokus verursacht keine externen Ressourcenabrufe im Browser. Hintergrundworker nutzen erlaubte Upstreams, einschließlich lokal zwischengespeicherter Forever-Icon-Fallbacks. Externe Wowhead-Quellseiten werden ausschließlich bei aktivem Klick geöffnet.
 
-# AuctionHouse · v0.1.9 Preview
+### Preisberechnung
 
-Eigenständiges WoW-Forever-Marktdashboard im Umbau zur vollständigen AuctionHouse-2.0-Plattform. Bis zur Abnahme der neuen Markterfassung bleibt die Erfassung auf den bisherigen Itemkatalog begrenzt. **EU PvE Allianz** (Ruleset 2, AH 111, Community-Dokumentation). Öffentliche Domain geplant: `https://ah.motrish.de`. Noch keine Authentifizierung: nur im vertrauenswürdigen Netz betreiben.
+Brutto = niedrigster aktueller AH-Angebotspreis der unveränderten Produktvariante × garantierte minimale Ausbeute. Netto = Brutto abzüglich eingestellter AH-Gebühr, ganzzahlig in Kupfer. Gewinn = Netto − Materialkosten; ROI = Gewinn / Materialkosten, sofern positiv bepreist. Kaufkosten berücksichtigen komplette reguläre AH-Stapel, teilbare Commodities und ganze nachgewiesene Händlerpackungen. Bis 256 benötigte Einheiten pro Reagenz wird die günstigste Kombination innerhalb der begrenzten 250 AH-Angebote und eines belegten Händlerangebots ermittelt; für größere Mengen eine begrenzte Heuristik. Die Detailrechnung kann Restmengen in diesem Plan wiederverwenden. Rekursion und Markttiefe sind begrenzt; kein globaler Optimierungsbeweis. Fehlende, alte oder nicht verifizierte Mechanik darf nicht zu fiktiven Nullkosten/Erlösen führen. Gebühren, Gebührenhöhe, persönliche Rufrabatte, Deposit, Lernvoraussetzungen, Procs, Zeit und Verkaufserfolg sind keine pauschal garantierten Spielwerte.
 
-## Start
+## Installation und Upgrade
 
 ```bash
 git clone https://github.com/Motrish/AuctionHouseRaidWatch.git
 cd AuctionHouseRaidWatch
 cp .env.example .env
 chmod 600 .env
-# POSTGRES_PASSWORD sowie BLIZZARD_CLIENT_ID / BLIZZARD_CLIENT_SECRET setzen
-# optional AI_PROVIDER (nvidia/google/openai), AI_MODEL und passenden API-Key setzen
+# In .env selbst POSTGRES_PASSWORD und eigene Blizzard-Anwendungsdaten setzen.
 docker compose up -d --build
 docker compose ps
-docker compose logs -f worker
+docker compose logs -f worker recipe-worker asset-worker
 ```
 
-Der Stack startet Web-App, Worker und PostgreSQL 17 mit persistentem Volume. Ohne Blizzard-API-Key sind die Datenansichten leer; ohne KI-Key funktioniert die Statistik unabhängig. Kein Demo-Datenbestand wird eingeschleust.
+Der Stack startet Web, Marktworker, Assetworker, Rezeptworker und PostgreSQL 17. **Bei Updates bestehende .env, Compose-Projektidentität und PostgreSQL-Volume erhalten.** Kein `docker compose down -v` an einer bestehenden Instanz. Additive, transaktionale Migrationen mit geprüftem Versionsledger; Sicherung/Restore und Upgrade siehe [Runbook](docs/architecture-2.0.md). Historische Altmarktreihen bleiben `tracked_catalog`, neue validierte Vollmarktbeobachtungen `full_market`.
 
-Web-App: Port 8091, standardmäßig ausschließlich Loopback. Falls Nginx Proxy Manager auf einem anderen Host läuft, `APP_BIND_ADDRESS` auf die interne Host-IP setzen und Firewall/ACL auf das Proxy-/VPN-Netz begrenzen. NPM: HTTP-Backend <interne Host-IP>:8091, TLS für ah.motrish.de, Access List/Firewall **vor** einer öffentlichen Freigabe. Die Web-App ist ohne Login und der Item-KI-Endpunkt ist absichtlich nur aus einer gleich-originären Webseite aufrufbar; dies ersetzt keine Authentifizierung. `APP_PUBLIC_ORIGIN` muss exakt der Browser-Origin entsprechen (für lokalen Test z. B. http://localhost:8091). PostgreSQL wird nicht veröffentlicht. Keine Schlüssel in Git oder Frontend.
+Bei bestehendem Auto-Pull erst das Ende eines laufenden Rezeptimports abwarten (`/system`), um unnötige Unterbrechungen zu vermeiden. Keine Schlüssel in Git, Chat oder Browser. PostgreSQL hat keinen veröffentlichten Host-Port. Web lauscht standardmäßig auf Loopback (8091); bei externem Reverseproxy private Host-IP und ACL/Firewall, TLS und Rate-Limits setzen. Lesefreischaltung bleibt Betreiberentscheidung; die Leseseiten haben keinen allgemeinen Benutzerlogin. Geschützte Operator-Anleitung siehe [Operator-Sicherheit](docs/operator-security.md).
 
-## Markt / Daten
+## Abrufe und Konfiguration
 
-- Abruf standardmäßig 15 Minuten, beide Forever-AH-Routen (regulär + commodities). OAuth Client Credentials, Indexprüfung gegen Fraktion. Der Marktscope ist fest auf EU PvE Allianz begrenzt; abweichende Umgebungswerte werden beim Laden abgelehnt. Die Zuordnung wird vor dem Abruf gegen den Forever-Index geprüft.
-- Preise in ganzzahligen Kupferbeträgen; Buyout/Stack wird auf Kupfer je Stück aufgerundet; Gebote ohne Buyout werden ignoriert. Angebotspreis, kein Verkaufspreis.
-- Mengen-gewichteter Median als Marktpreis; MAD und 50%-Untergrenze kennzeichnen außergewöhnlich günstige Einheiten separat. Ein Kaufziel mit nennenswerter Marktmenge wird nicht anhand des Minimalpreises bewertet.
-- Keine neue Beobachtung bei unverändertem Fingerprint (außer bei neuen Katalog-/Rezeptdaten) oder rückläufigem bekannten Source-Timestamp; Quellenzeit und Abrufzeit getrennt. Keine neuen Empfehlungen bei alten Beobachtungen. Daten bleiben langfristig in PostgreSQL.
-- 7-Tage-Referenz und Mindeststichprobe gegen Fehlinterpretation; Rohauktionen werden nicht dauerhaft archiviert.
-- Versionierter Bootstrap-Katalog mit 85 beobachteten Items; Preise ausschließlich aus eigenen Blizzard-AH-Snapshots (EU PvE Allianz). Der alte UmbralMarket-Rezeptbestand bleibt ausschließlich für reproduzierbare historische Signaturen und Tests erhalten und ist aus aktiven Ansichten und neuen Herstellungskosten entfernt.
-- Rezeptdaten künftig ausschließlich aus Blizzards offizieller Forever Game Data API. Der isolierte Direktabruf ist vorbereitet; echte Forever-Verfügbarkeit, Feldumfang und vollständiger Import müssen mit einer registrierten Testanwendung nachgewiesen werden. Kein Drittanbieter-Fallback, keine erfundenen Rezepte oder Herstellungskosten. Siehe [Rezeptquellen und Direktabruf](docs/recipe-import.md).
-- Community-API-Referenzen: [Hauszuordnung](https://us.forums.blizzard.com/en/blizzard/t/wow-forever-auction-api-what-do-the-5-sets-of-auction-house/60822), [AH-Routen](https://blizzard.pinta.land/forever/auctions/), [NIST MAD](https://www.itl.nist.gov/div898/software/dataplot/refman2/auxillar/mad.htm).
+| Einstellung | Default | Zweck |
+| --- | --- | --- |
+| `AH_FULL_MARKET_ENABLED` | `true` | Direkter Vollmarkt nur EU PvE Allianz |
+| `AH_MARKET_REFRESH_MINUTES` | 5 | Markt-Abrufintervall |
+| `AH_METADATA_WORKERS` / `AH_METADATA_BATCH` / `AH_METADATA_RPS` | 8 / 160 / 8 | Begrenzte Item-Metadaten-Parallelität / IDs pro Runde / Abrufstarts je Sekunde |
+| `AH_RECIPES_ENABLED` | `true` | Direkter Blizzard-Rezeptabgleich |
+| `AH_RECIPE_WORKERS` / `AH_RECIPE_RPS` | 6 / 6 | Begrenzte Rezept-Parallelität und Abrufstarts je Sekunde |
+| `AH_RECIPE_REFRESH_HOURS` | 6 | Zusätzlicher periodischer Abgleich |
+| `AH_RECIPE_REQUEST_BUDGET` | 5000 | Maximaler Requestbudget je Capture |
+| `WOW_ITEM_LOCALE` | `de_DE` | Lokalisierung, englische API-Metadaten getrennt |
+| `AI_PROVIDER` | `none` | KI optional und nicht Voraussetzung |
 
-## Sprache
-
-Die Oberfläche und KI-Berichte sind deutsch. `WOW_ITEM_LOCALE=de_DE` ist der Standard; `en_GB` zeigt englische Gegenstandsnamen. Deutsche Kataloganzeigen sind als nicht API-verifizierte Übersetzungen gekennzeichnet, bis der Worker den entsprechenden Namen aus der lokalisierten statischen Forever-API bestätigt hat. Der Worker lädt bis zu acht Namen alle 15 Minuten, speichert sie separat in PostgreSQL und behält bei 404/fehlender Übersetzung den Katalog oder einen früher bestätigten Namen. Die Item-ID und die gesamte Preis- bzw. Ereignishistorie bleiben unverändert. Englische Originalnamen bleiben durchsuchbar. Original-Bluepost-Titel werden nicht als offizielle deutsche Übersetzungen ausgegeben.
-
-## Marktfilter und Item-Tooltips
-
-Marktübersicht: Kategorien und Gegenstände als Icon-Buttons mit deutschen Namen, einzeln auswählbar. Suche, Kategorie und Item lassen sich kombinieren; „Alle Gegenstände“ hebt den Itemfilter auf. Die Gegenstandsdetailseite bleibt über den Item-Link erreichbar. Der Preisverlauf im Dashboard verwendet ebenfalls Kategorie- und Item-Buttons statt Dropdowns.
-
-Alle 85 beobachteten Item-IDs sind im versionierten Katalog `auctionhouse/data/forever_icons.json` den originalen Forever-Icon-Dateinamen zugeordnet (Wowhead Tooltip-API, `dataEnv=16`, englischer Name und ID geprüft). Grafiken werden direkt von Wowheads Bild-CDN geladen, ohne Skripte oder Zugangsdaten. Die Kategorie-Icons sind echte repräsentative Gegenstände, die Reset-Optionen verwenden das Icon eines kleinen braunen Beutels. Der Worker lädt weiterhin verifizierte Blizzard-Medien als Alternative und lokalisiert Beschreibungen/Qualität. Fehlgeschlagene Bilder werden ausgeblendet statt durch falsche Symbole ersetzt. Die Icon-Auswahl ist unabhängig vom Wowhead-Tooltip-Schalter; die Thumbnail-Abfragen teilen nur Icon-Dateinamen und IP-Adresse mit dem CDN, ohne Referrer. Keine Datenbankmigration erforderlich.
-
-### Wowhead Forever (primär)
-
-Standardmäßig zeigt die App beim Überfahren oder Tastaturfokus ausschließlich den originalen Wowhead-Tooltip mit WoW-Icon in einer transparenten, frei positionierten Sandbox. Die Datenumgebung wird explizit auf Forever (16) gesetzt. Bei `WOW_ITEM_LOCALE=de_DE` wird zuerst Deutsch, dann Englisch innerhalb derselben Forever-Datenbank versucht. Der lokale Tooltip erscheint ausschließlich bei deaktiviertem Wowhead, nicht geladenem Skript, unbekannten IDs, blockiertem Netzwerk oder Widget-Fehler (spätestens nach 10 Sekunden Ladezeit). Es gibt keinen zusätzlichen Anwendungsrahmen oder Marktpreis im originalen Tooltip. Item-Icons und Filter bleiben eigenständig; kein API- oder KI-Aufruf wird durch Hover ausgelöst.
-
-Icons werden serverseitig durch den separaten `asset-worker` abgerufen und in PostgreSQL dauerhaft gespeichert. Die Website liefert ausschließlich lokale Ressourcen über `/assets/items/<id>` aus. Fehlende Bilder erhalten einen lokalen Platzhalter; der HTTP-Aufruf löst keinen externen Abruf aus. Item-Tooltips verwenden nur vorhandene lokale Blizzard-Metadaten. Die frühere Wowhead-Widget-Option hat keine Wirkung mehr. Bereits verifizierte Forever-Katalogicons dienen als serverseitiger Fallback, nicht als Rezeptdatenquelle.
-
-`AH_MARKET_REFRESH_MINUTES` (Standard 5) ersetzt den alten Standard von 15 Minuten; abweichende alte `AH_POLL_INTERVAL_MINUTES`-Werte werden weiterhin berücksichtigt. Metadaten: 8 Worker, bis 160 IDs pro Runde und 8 Requeststarts/s; Rezepte: 6 Worker, 6 Starts/s, alle 6 Stunden plus täglicher Slot. Konfigurierbar über .env, mit begrenzten Parallelbatches und Retry-After. Eine häufigere Abfrage garantiert keine häufigere Veröffentlichung durch Blizzard. `/crafting` vergleicht direkt gekaufte Reagenzien, Einzelstückkosten, AH-Angebotspreise, Netto-Modellerlös, Gewinn und ROI je Craft. Unvollständige Mechaniken und fehlende Preise bleiben erkennbar.
-
-Der optionale Live-Browsertest prüft einen klassischen Verbrauchsgegenstand und einen Forever-spezifischen Verbrauchsgegenstand; die deterministischen CI-Tests prüfen die Einbettung und Fallbacks auch ohne Netzwerk. Der externe Widget-Renderer ist nicht unter unserer Kontrolle; bei Änderungen bleibt der lokale Tooltip erhalten.
-
-## KI
-
-`AI_PROVIDER=none|nvidia|google|openai`, `AI_MODEL` entsprechend dem eigenen API-Zugang; alle Keys bleiben serverseitig. Modellwechsel hat eigene Analyse-Caches. Gemeinsames tägliches Aufruflimit (UTC, nicht Tokenlimit); Aufrufe zählen auch bei Fehlern. Marktintervall 30 Minuten, identische Snapshots werden nicht erneut kostenpflichtig analysiert. Itemanalysen werden beim Öffnen in die persistent deduplizierte Queue gestellt, wenn aktuelle Daten und KI vorhanden sind. Antworten werden validiert; keine frei formulierten Nutzerprompts, kein KI-Toolzugriff auf DB oder Netzwerk. Nicht unterstützte Modelle/ungültige JSON-Antworten werden in Diagnose sichtbar.
-
-Die Systemdiagnose zeigt fehlendes Modell bzw. fehlenden Anbieter-Key, ohne Zugangsdaten offenzulegen. Prüfen (ohne einen KI-Aufruf auszulösen):
+Rezeptworker: initialer Abgleich, zusätzlicher periodischer Abgleich, täglicher Slot 03:00 Europe/Berlin und wöchentliche Vollabgleichplanung. Kein offiziell verifizierter inkrementeller Forever-Endpunkt; auch tägliche Läufe traversieren das API-Inventar. Fehler, Retry-After und Budgetgrenzen respektieren; letzte validierte Revision bleibt erhalten. Erhöhte Abrufrate garantiert keine häufigere Blizzard-Veröffentlichung. Details in [Rezeptimport](docs/recipe-import.md) und [Marktcollector](docs/full-market-collector.md).
 
 ```bash
-docker compose exec worker python -m auctionhouse.cli ai-status
+# Read-only Planung (Operator auf eigener Instanz):
+docker compose exec recipe-worker python -m auctionhouse.cli recipe-sync
+# --apply startet ausschließlich einen tatsächlich fälligen Lauf unter bestehenden Gates.
 ```
 
-Echter API-Verbindungstest (zählt als ein Aufruf des konfigurierten Anbieters; kein Marktbericht):
+## Seiten und API
 
-```bash
-docker compose exec worker python -m auctionhouse.cli ai-test
-```
+| Seite | Zweck |
+| --- | --- |
+| `/items`, `/items/<id>` | Markt und Itemdetails, Varianten, Quellen, Reagenzverwendung |
+| `/professions`, `/recipes/<id>` | Rezeptübersicht, Materialkosten, Detailrechner |
+| `/professions?mechanics=1` | Quarantänisierte Rezeptmechaniken; Fehlergründe nach neuer gültiger API-Veröffentlichung |
+| `/crafting` | Gewinnranking, Abklingzeiten getrennt |
+| `/watchlist` | Lokal gespeicherte Beobachtungsliste |
+| `/news`, `/events/<id>` | Blueposts und Ereignisstudien |
+| `/system`, `/system/diagnostics` | Sanitisiertes Importprotokoll, Markt-/Rezeptstatus, Abdeckung, Version |
+| `/healthz` | DB-/Schema-Healthcheck |
 
-## Blueposts / Marktgedächtnis
+Read-only APIs: `GET /api/v2/items`, `/api/v2/items/<id>`, `/api/v2/recipes`, `/api/v2/recipes/<id>`, `/api/v2/watchlist`; die v1-Kompatibilitäts-APIs bleiben vorhanden. Manuelle Analyseanforderungen `POST /api/v1/items/<id>/analysis` sind nur nach authentifiziertem Operatorzugriff und Origin-/Body-Prüfung zulässig; kein automatischer kostenpflichtiger Aufruf durch bloßen Itemseitenbesuch.
 
-Offizielle Forever-US-Forum-Kategorie und offizieller rollender Hotfix-Artikel. Nur Posts mit explizitem Staff-Marker. Bounded polling (12 Themen und bis zu 20 letzte Beiträge): kein Anspruch auf eine vollständige Historie. Quelle wird verlinkt; Beitragstext bleibt im Backend. Inhaltsänderungen erzeugen neue Revisionen. Gleiche Themen und wiederholte Textabschnitte werden quellenübergreifend verknüpft; die KI erhält nur neue Abschnitte. Wortlautbasierter Abgleich ignoriert Formatierung, nicht geänderte Zahlen oder andere Formulierungen. Originalquellen, vorherige Prognosen und Checkpoints bleiben erhalten. Klassifizierte Ereignisse erhalten unveränderte Prognosen; Datenlage und nachträgliche Prognosen werden gekennzeichnet. Ähnliche abgeschlossene Ereignisse, auch Null-Effekte, dienen dem späteren KI-Kontext.
+### Optionale KI und Ereignisse
 
-Checkpoints: 1h vor Ankündigung und +1h/+6h/+24h. Erst bei verifiziertem Inkrafttreten zusätzlich 1h davor sowie +1h/+6h/+24h/+72h/+7T. Ausschließlich historische Daten bis zur jeweiligen Zeitgrenze. Fehlt ein bestätigter exakter Zeitpunkt, bleibt die Aktivierung offen. Als vertrauenswürdiger Operator kannst du ihn aus einer bestätigten Quelle nachtragen:
+`AI_PROVIDER=none|nvidia|google|openai`, `AI_MODEL` und passender Key ausschließlich serverseitig. Tagesbudget (UTC), deduplizierte Queue, Modell-/Snapshot-Cache und Backoff. `docker compose exec worker python -m auctionhouse.cli ai-status` löst keinen Modellaufruf aus; `ai-test` ist ein echter, kostenpflichtiger Aufruf, nur bewusst durch einen Operator. Fehlende oder ausgefallene KI beeinträchtigt die numerischen Markt- und Rezeptansichten nicht.
 
-```bash
-docker compose exec worker python -m auctionhouse.cli confirm-effective EVENT_ID 2026-12-17T22:00:00Z
-```
+Offizielle Forever-Blueposts und Hotfixes: begrenztes Polling, bestätigte Staff-Marker, Quelllinks und Revisionen; historische Prognosen und Checkpoints bleiben unverändert. Ereignisstudie ohne automatische Kausalbehauptung. Aktivierung muss durch bestätigte Quelle belegt sein.
 
-KI-Auswertungen sind getrennt von der numerischen Ereignisstudie persistent; bei erschöpftem Budget bleiben Reviews ausstehend. Marktreaktionen werden nicht automatisch als kausal belegt. Bereits vergangene Ereignisse und Prognosen sind sichtbar, werden nicht als Live-Vorhersagen ausgegeben.
-
-## Eigenständige API
-
-- `GET /api/v1/items`: aktuellste normalisierte Preise, Herstellungsschätzungen je Rezept, Markt- und Datenstand
-- `GET /api/v1/items/{id}/history?days=7`: Zeitreihe, 1/7/30/90/365 Tage
-- `POST /api/v1/items/{id}/analysis`: gleich-originäre Queue, kein Nutzerprompt
-- `GET /healthz`: DB/Schema-Prüfung
-
-Config, Collector, Analyse, Datenbank und Webadapter sind getrennt. Die Anwendung nutzt ausschließlich ihre eigene Konfiguration und PostgreSQL-Datenbank.
-
-## Upgrade und Datenabdeckung
-
-[Upgrade-/Restore-Runbook und Architektur](docs/architecture-2.0.md). Alte und weiterhin katalogbegrenzte Snapshots werden als `tracked_catalog` markiert. Erst ein nachgewiesener vollständiger Import darf den neuen Status `full_market` setzen. Compose-Projektname, Dienstname, Datenbankbenutzer und persistentes Volume bleiben aus Upgrade-Kompatibilitätsgründen unverändert.
-
-## Tests / Releasegrenze
+## Qualität und Releasegrenze
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 python -m unittest discover -s tests -v
-# Integrationstests nur gegen separate Testdatenbank:
+# PostgreSQL-Integration ausschließlich gegen eigene isolierte Testdatenbank:
 # RAIDWATCH_TEST_DATABASE_URL=postgresql://raidwatch:test@localhost:5432/raidwatch_test python -m unittest discover -s tests -v
 ```
 
-CI startet eine separate PostgreSQL-17-Testdatenbank, baut das Docker-Image und prüft den Read-only-Compose-Start. Dieser erste Release ist ein entwicklungsfähiger Preview-Stand: kein authentifizierter Live-Test mit deinem Blizzard/AI-Zugang, keine Live-Überprüfung von ah.motrish.de, kein vollständiger Forever-Itemkatalog und keine produktive Freigabe. Die Live-API-Quellen sind community-dokumentiert; ein Fehler wird sichtbar, nicht durch simulierte Preise maskiert.
+GitHub Actions prüfen Push **und** Pull Request: Unit/PostgreSQL 17, isolierter Upgrade-/Restore-Nachweis, Browser-/Compose-Regression, Dependency-Audit, statische Sicherheitsprüfung, Secret-Scan. Vor Merge: exact Head/Main, hinter main=0, mergeable, Reviewthreads und vorhandene Regeln verifizieren; acht Push-/PR-Checks erfolgreich, anschließend Main-CI und kurzer Auto-Pull-Livenachweis. [CI-Gates](docs/ci-security-gates.md). Kein stilles Umgehen von Regeln; aktueller Branchschutz und vollständige Produktionsbetriebsabnahme separat prüfen.
 
-### Bezugsquellen & Reagenzverwendung
-
-Itemdetails verlinken die deutsche Wowhead-Forever-Seite per Item-ID. Rezeptseiten nutzen eine bestätigte Zauber-ID bzw. die Suche nach Rezeptname, niemals die Blizzard-Rezept-ID als Zauber-ID. Die lokal gepflegten, kleinen und belegten Bezugsnotizen in `auctionhouse/data/acquisition.json` sind von Blizzard-Rezeptmechanik getrennt; sie enthalten keine kopierten Loot-Tabellen, Preise oder Zutaten. Fehlende Quellen werden ausdrücklich gekennzeichnet. Die Rückwärtssuche nutzt die letzte erfolgreich publizierte Blizzard-Rezeptrevision und zeigt jede exakte Reagenzmenge getrennt von hergestellten Items. Kein Scraping, kein Cross-Site-Loading, keine Aussage vollständiger Spielabdeckung.
+Siehe [RC18 Status und offene Nachweise](docs/rc18-release-status.md). Spielweite Rezept-/Händlerabdeckung, bestätigte Build-/Hotfix-Zuordnung, persönliche Spiel-/Verkaufsmechaniken und alle offenen Epic-Abnahmekriterien sind nicht allein anhand einer API-Anzahl abgeschlossen.
