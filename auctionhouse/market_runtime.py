@@ -42,7 +42,7 @@ def text_name(value, locale):
 
 
 def metadata(doc, ident, locale):
-    if not isinstance(doc,dict) or doc.get("id")!=ident:
+    if not isinstance(doc,dict) or type(doc.get("id")) is not int or doc["id"]!=ident:
         raise TransportError("Unexpected item metadata identity")
     def field(key):
         value=doc.get(key)
@@ -56,6 +56,42 @@ def metadata(doc, ident, locale):
     return {"name":text_name(doc.get("name"),locale),"category":field("item_class"),"subclass":field("item_subclass"),
             "quality":field("quality"),"level":level if type(level) is int and 0<=level<=10000 else None,
             "binding":binding,"tooltip":tooltip_metadata(doc,locale)}
+
+
+def fetch_item_metadata(blizzard, ident, locale, known_icon=None):
+    """Fetch identity and media independently, always in the official namespace.
+
+    Two item 404s do not establish that the independently addressed media ID
+    is missing. A media result alone never establishes item mechanics/name.
+    Transport failures remain errors rather than negative cache entries.
+    """
+    docs={}
+    for language in ("de_DE","en_GB"):
+        try:
+            doc,_=blizzard.get(f"/data/wow/item/{ident}",namespace="static",locale=language)
+            docs[language]=metadata(doc,ident,language)
+        except TransportError as exc:
+            if str(exc)!="Upstream HTTP 404":
+                raise
+    preferred=docs.get(locale) or docs.get("en_GB") or docs.get("de_DE") or {}
+    icon=None
+    media_status="media_not_requested"
+    if docs or not safe_icon_url(known_icon):
+        try:
+            media,_=blizzard.get(f"/data/wow/media/item/{ident}",namespace="static",locale=locale)
+            if not isinstance(media,dict) or type(media.get("id")) is not int or media["id"]!=ident:
+                media_status="media_identity"
+            elif not isinstance(media.get("assets"),list):
+                media_status="media_shape"
+            else:
+                candidates=[a for a in media["assets"] if isinstance(a,dict) and a.get("key")=="icon"]
+                icon=next((url for a in candidates if (url:=safe_icon_url(a.get("value")))),None)
+                media_status="media_ok" if icon else "media_url_rejected" if candidates else "media_no_icon"
+        except TransportError as exc:
+            if str(exc)!="Upstream HTTP 404":
+                raise
+            media_status="media_404"
+    return docs,preferred,icon,media_status
 
 
 def refresh_market_metadata(s,blizzard,limit=None):
@@ -76,43 +112,15 @@ def refresh_market_metadata(s,blizzard,limit=None):
           AND n.item_id=i.item_id AND n.region=%s AND n.locale='en_GB' AND n.status='ok' AND n.name IS NOT NULL""",(s.region,))
         c.execute("""UPDATE market_items i SET icon_url=v.icon_url FROM item_visual_metadata v
           WHERE i.icon_url IS NULL AND v.item_id=i.item_id AND v.region=%s AND v.locale=%s AND v.icon_url IS NOT NULL""",(s.region,s.item_locale))
-        pending=c.execute("""SELECT i.item_id FROM market_items i
+        pending=c.execute("""SELECT i.item_id,i.icon_url FROM market_items i
           LEFT JOIN full_market_state f ON f.market=%s
           LEFT JOIN full_market_item_history h ON h.observation_id=f.observation_id AND h.item_id=i.item_id
           WHERE i.last_attempt IS NULL OR (i.status='ok' AND coalesce(i.tooltip->>'version','')<>'2') OR i.last_attempt<now()-CASE WHEN i.status='ok' AND i.icon_url IS NOT NULL THEN interval '7 days' WHEN i.status='ok' THEN interval '6 hours' ELSE interval '1 day' END
           ORDER BY (i.last_attempt IS NOT NULL AND i.status<>'ok'),(i.last_attempt IS NOT NULL AND coalesce(i.tooltip->>'version','')='2'),coalesce(h.units,0) DESC,i.item_id LIMIT %s""",(MARKET,limit)).fetchall()
     start=time.monotonic()
-    def get(path,locale):
-        return blizzard.get(path,namespace="static",locale=locale)
     def one(row):
         ident=row["item_id"]
-        docs={}
-        for locale in ("de_DE","en_GB"):
-            try:
-                doc,_=get(f"/data/wow/item/{ident}",locale)
-                docs[locale]=metadata(doc,ident,locale)
-            except TransportError as exc:
-                if str(exc)!="Upstream HTTP 404":
-                    raise
-        preferred=docs.get(s.item_locale) or docs.get("en_GB") or docs.get("de_DE") or {}
-        icon=None
-        media_status="media_not_requested"
-        if docs:
-            try:
-                media,_=get(f"/data/wow/media/item/{ident}",s.item_locale)
-                if not isinstance(media,dict) or media.get("id")!=ident:
-                    media_status="media_identity"
-                elif not isinstance(media.get("assets"),list):
-                    media_status="media_shape"
-                else:
-                    # Only recognized API icon keys and official raster URLs.
-                    candidates=[a for a in media["assets"] if isinstance(a,dict) and a.get("key")=="icon"]
-                    icon=next((url for a in candidates if (url:=safe_icon_url(a.get("value")))),None)
-                    media_status="media_ok" if icon else "media_url_rejected" if candidates else "media_no_icon"
-            except TransportError as exc:
-                if str(exc)!="Upstream HTTP 404":
-                    raise
-                media_status="media_404"
+        docs,preferred,icon,media_status=fetch_item_metadata(blizzard,ident,s.item_locale,row.get("icon_url"))
         values=(docs.get("de_DE",{}).get("name"),docs.get("en_GB",{}).get("name"),preferred.get("category"),preferred.get("subclass"),
                 preferred.get("quality"),preferred.get("level"),preferred.get("binding"),icon,
                 Jsonb(preferred["tooltip"]) if preferred.get("tooltip") else None)

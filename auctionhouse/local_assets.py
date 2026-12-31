@@ -30,6 +30,18 @@ def download(item_id, source):
     data,headers=request(source,limit=MAX_BYTES,timeout=12)
     return data,image_type(data,headers),sha256(data).hexdigest()
 
+def download_item_asset(ident, official_url):
+    """Try verified same-ID official media, then a separately verified icon."""
+    sources=list(dict.fromkeys(url for url in (safe_icon_url(official_url),forever_icon_url(ident)) if url))
+    for source in sources:
+        try:
+            body,mime,digest=download(ident,source)
+            return source,body,mime,digest
+        except TransportError:
+            continue
+    return None
+
+
 def refresh_assets(s, limit=120):
     if not s.blizzard_id or not s.blizzard_secret:
         return "Icon-Cache: Warte auf Blizzard-Konfiguration"
@@ -46,13 +58,13 @@ def refresh_assets(s, limit=120):
         ident=row["item_id"]
         source=safe_icon_url(row["icon_url"]) or forever_icon_url(ident)
         if not source: return False
-        try:
-            body,mime,digest=download(ident,source)
-        except TransportError:
+        asset=download_item_asset(ident,row["icon_url"])
+        if asset is None:
             with connect(s) as c:
                 c.execute("""INSERT INTO local_item_assets(item_id,source_url,last_attempt) VALUES(%s,%s,now())
                     ON CONFLICT(item_id) DO UPDATE SET last_attempt=now()""",(ident,source))
             return False
+        source,body,mime,digest=asset
         with connect(s) as c:
             c.execute("""INSERT INTO local_item_assets(item_id,source_url,body,mime,digest,last_attempt)
                VALUES(%s,%s,%s,%s,%s,now()) ON CONFLICT(item_id) DO UPDATE SET source_url=excluded.source_url,

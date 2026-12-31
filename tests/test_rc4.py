@@ -21,6 +21,38 @@ class RC4Tests(unittest.TestCase):
             self.assertEqual(fetch.call_count,1)
             with self.assertRaises(TransportError):
                 download(1,"https://evil.invalid/icon.png")
+    def test_media_only_item_and_invalid_identity(self):
+        from auctionhouse.market_runtime import fetch_item_metadata
+        from unittest.mock import Mock
+        client=Mock()
+        icon="https://render.worldofwarcraft.com/eu/icons/56/icon.png"
+        for media,expected,status in [
+            ({"id":123,"assets":[{"key":"icon","value":icon}]},icon,"media_ok"),
+            ({"id":124,"assets":[{"key":"icon","value":icon}]},None,"media_identity"),
+            ({"id":123,"assets":[{"key":"icon","value":"https://evil.invalid/icon.png"}]},None,"media_url_rejected"),
+        ]:
+            client.get.reset_mock()
+            client.get.side_effect=[TransportError("Upstream HTTP 404"),TransportError("Upstream HTTP 404"),(media,{})]
+            docs,preferred,found,result=fetch_item_metadata(client,123,"de_DE")
+            self.assertEqual((docs,preferred,found,result),({}, {}, expected,status))
+            self.assertEqual(client.get.call_count,3)
+            client.get.assert_called_with("/data/wow/media/item/123",namespace="static",locale="de_DE")
+        client.get.side_effect=[TransportError("Upstream HTTP 404"),TransportError("Upstream HTTP 429",retry_after=60)]
+        with self.assertRaises(TransportError):
+            fetch_item_metadata(client,123,"de_DE")
+
+    def test_local_asset_falls_back_to_verified_same_item(self):
+        from auctionhouse.local_assets import download_item_asset,forever_icon_url
+        ident=13444
+        primary="https://render.worldofwarcraft.com/eu/icons/56/icon.png"
+        fallback=forever_icon_url(ident)
+        self.assertTrue(fallback)
+        with patch("auctionhouse.local_assets.download",side_effect=[TransportError("Upstream connection failed"),(PLACEHOLDER,"image/png","digest")]) as get:
+            self.assertEqual(download_item_asset(ident,primary),(fallback,PLACEHOLDER,"image/png","digest"))
+            self.assertEqual([x.args for x in get.call_args_list],[(ident,primary),(ident,fallback)])
+        with patch("auctionhouse.local_assets.download",side_effect=TransportError("Upstream HTTP 404")):
+            self.assertIsNone(download_item_asset(ident,primary))
+
     @patch("auctionhouse.recipe_blizzard.time.sleep")
     def test_parallel_recipe_result_and_missing_fields(self,_):
         result=capture(Client(),approved=True,allow_partial=True,workers=3,interval=0.15)
