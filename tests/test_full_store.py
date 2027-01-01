@@ -191,7 +191,9 @@ class FullStoreIntegration(unittest.TestCase):
         self.assertIn("1 von 1 geeigneten Items ausgewertet",client.get("/").get_data(as_text=True))
         self.assertIn("Fixture reason",client.get("/").get_data(as_text=True))
         self.assertIn("Fokus: 1 häufig angebotene Items",client.get("/").get_data(as_text=True))
-        self.assertIn("Letzter Vollmarktbericht",client.get("/system").get_data(as_text=True))
+        system=client.get("/system").get_data(as_text=True)
+        self.assertIn("Letzter Vollmarktbericht",system)
+        self.assertIn("Angebotsaktivität: 1 häufige Handelswaren",system)
 
     def test_ai_focus_on_repeated_offer_activity_not_thin_price_outliers(self):
         from auctionhouse.full_capture import make_capture

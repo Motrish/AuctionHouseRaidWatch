@@ -493,7 +493,9 @@ def create_app(settings=None):
                 (SELECT max(created_at) FROM analyses WHERE market=%s AND provider=%s AND model=%s),
                 (SELECT max(created_at) FROM full_market_ai_reports WHERE market=%s AND provider=%s AND model=%s)
                 ) AS at""",(s.market,s.provider,s.model,s.market,s.provider,s.model)).fetchone()["at"]
-            full_ai=c.execute("""SELECT observation_id,source_at,created_at,eligible_count,selected_count
+            full_ai=c.execute("""SELECT observation_id,source_at,created_at,eligible_count,selected_count,
+                    payload->>'selection_policy' AS selection_policy,payload->'common_count' AS common_count,
+                    payload->'focus_pool' AS focus_pool
                 FROM full_market_ai_reports WHERE market=%s AND provider=%s AND model=%s
                 ORDER BY created_at DESC LIMIT 1""",(s.market,s.provider,s.model)).fetchone()
             visual_count=c.execute("SELECT count(*) AS n FROM item_visual_metadata WHERE region=%s AND locale=%s AND icon_url IS NOT NULL",(s.region,s.item_locale)).fetchone()["n"]
