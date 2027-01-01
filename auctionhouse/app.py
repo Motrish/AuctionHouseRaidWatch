@@ -15,7 +15,7 @@ from .vendor_prices import vendor_offer,vendor_sources,vendor_coverage,lowest_pu
 from .recipe_visuals import example_item_lines,example_item_name
 from .db import connect,overview,history,latest_analysis,enqueue,task_list,now,timing_profile,localized_catalog
 
-from .news import related_news
+from .news import related_news,news_cards,group_events
 from .presentation import TASK_NAMES,EVENT_TYPES,STAGES,DIRECTIONS,PROVIDERS,FACTIONS,display_task,item_quality,quality_class
 
 def create_app(settings=None):
@@ -149,7 +149,7 @@ def create_app(settings=None):
                     report=latest_analysis(c,s,"market","all")
                 report_cards=recipe_read.names(c,[entry["item_id"] for entry in report["payload"].get("items",[])] if report and not historical_report else [],
                     {"id":report["observation_id"]} if report and not historical_report else None)
-                posts=c.execute("SELECT title,url,published_at FROM news ORDER BY published_at DESC LIMIT 5").fetchall()
+                posts=news_cards(c,5)
                 return render_template("market_dashboard.html",shot=full,fresh=market_read.fresh(full),
                     rows=rows[:15],total=total,state=state,run=run,report=report,historical_report=historical_report,report_cards=report_cards,posts=posts,
                     browse_tree=market_read.browse_tree(c,full),browse_args={})
@@ -451,16 +451,10 @@ def create_app(settings=None):
     @app.get("/news")
     def news():
         with connect(s) as c:
-            posts=c.execute("""SELECT * FROM (
-                SELECT DISTINCT ON(source_key) source_key,revision,topic,title,url,published_at,observed_at
-                FROM news ORDER BY source_key,observed_at DESC,revision DESC
-                ) latest ORDER BY published_at DESC LIMIT 200""").fetchall()
-            links=related_news(c,[(p["source_key"],p["revision"]) for p in posts],all_revisions=True)
-            for post in posts:
-                post["related"]=links.get((post["source_key"],post["revision"]),[])
+            posts=news_cards(c)
             events=c.execute("""SELECT e.*,n.title,n.url FROM events e JOIN news n USING(source_key,revision)
                 WHERE e.market=%s ORDER BY e.created_at DESC LIMIT 100""",(s.market,)).fetchall()
-        return render_template("news.html",posts=posts,events=events)
+        return render_template("news.html",posts=posts,event_groups=group_events(events))
 
     @app.get("/events/<int:event_id>")
     def event(event_id):
@@ -472,7 +466,7 @@ def create_app(settings=None):
             checks=c.execute("SELECT * FROM event_checks WHERE event_id=%s ORDER BY due_at",(event_id,)).fetchall()
             shot,rows=overview(c,s,catalog)
             display_catalog={r["item_id"]:r for r in rows}
-            related=related_news(c,[(event["source_key"],event["revision"])]).get((event["source_key"],event["revision"]),[])
+            related=related_news(c,[(event["source_key"],event["revision"])],cross_topic_only=True).get((event["source_key"],event["revision"]),[])
         return render_template("event.html",event=event,checks=checks,catalog=display_catalog,related=related,shot=shot,fresh=is_fresh(shot))
 
     @app.get("/system/diagnostics")

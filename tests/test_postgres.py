@@ -118,14 +118,14 @@ class Integration(unittest.TestCase):
     def test_repeated_bluepost_does_not_create_new_event(self):
         s=replace(self.s,region="news-"+uuid4().hex,provider="openai",model="test",ai_key="fake")
         key="test:"+uuid4().hex
-        line="Major Mana Potion now restores additional mana during raids "+key
+        line="Major Mana Potion now restores additional mana during raids and this official change is documented "+key
         t=now()
         with connect(s) as c:
             # Mark unrelated pre-existing fixtures as reviewed for this isolated market.
             c.execute("INSERT INTO news_reviews(market,source_key,revision,payload) SELECT %s,source_key,revision,%s FROM news",(s.market,Jsonb({"relevant":False})))
             for suffix,body,offset in [("hotfix",line,-2),("forum",line,-1)]:
-                c.execute("INSERT INTO news(source_key,revision,topic,title,url,published_at,observed_at,body) VALUES(%s,'r',%s,%s,'https://worldofwarcraft.blizzard.com/',%s,%s,%s)",
-                          (key+suffix,key+suffix,suffix,t+timedelta(minutes=offset),t+timedelta(minutes=offset),body))
+                c.execute("INSERT INTO news(source_key,revision,topic,title,url,published_at,observed_at,body) VALUES(%s,'r',%s,%s,%s,%s,%s,%s)",
+                          (key+suffix,key+suffix,suffix,"https://worldofwarcraft.blizzard.com/"+suffix,t+timedelta(minutes=offset),t+timedelta(minutes=offset),body))
         classification={"relevant":True,"event_type":"consumable","items":[13444],"evidence":line}
         prediction={"summary":"Test","items":[{"item_id":13444,"direction":"unknown","percent":None,"reason":"Test"}]}
         with patch("auctionhouse.events.ask",side_effect=[classification,prediction]) as ai:
@@ -136,15 +136,17 @@ class Integration(unittest.TestCase):
             self.assertEqual(c.execute("SELECT count(*) AS n FROM events WHERE market=%s",(s.market,)).fetchone()["n"],1)
             review=c.execute("SELECT payload FROM news_reviews WHERE market=%s AND source_key=%s",(s.market,key+"forum")).fetchone()
             self.assertTrue(review["payload"]["duplicate"])
-        self.assertIn(b"Wiederholte Inhalte",create_app(s).test_client().get("/news").data)
+        self.assertIn(b"Identischer erfasster Text",create_app(s).test_client().get("/news").data)
 
     def test_hotfix_ingestion_and_deduplication(self):
         s=replace(self.s,news_enabled=True)
         unique=uuid4().hex
         html=f"<p>Here you will find a list of hotfixes.</p><h2>Hotfixes</h2><p>Test raid update {unique}</p>".encode()
         with patch("auctionhouse.worker.forum_posts",return_value=[]), patch("auctionhouse.news.request",return_value=(html,{})):
-            self.assertIn("Stored 1 new revisions",collect_news(s))
-            self.assertIn("Stored 0 new revisions",collect_news(s))
+            with self.assertRaisesRegex(TransportError,"Stored 1 new revisions.*no verified staff posts"):
+                collect_news(s)
+            with self.assertRaisesRegex(TransportError,"Stored 0 new revisions.*no verified staff posts"):
+                collect_news(s)
         with connect(s) as c:
             stored=c.execute("SELECT source_key,body FROM news WHERE body LIKE %s",("%"+unique+"%",)).fetchall()
             self.assertEqual(len(stored),1)

@@ -1,3 +1,7 @@
+## 2.0.0rc26
+
+- Group Blizzard news by canonical source topic, preserve each distinct post and existing event history, collapse identical captured text into alternative source links, and share the grouped display with the market dashboard. Separate source publication/edit timestamps from observation and historical event anchors. Revisit pinned/known official forum threads within a bounded scan; report empty verified forum results as incomplete instead of successful coverage. Exclude navigation/footer from article processing.
+
 ## 2.0.0rc25
 
 - Category-led market workspace: horizontal module navigation, Blizzard class/subclass tree, snapshot counts, item-level filter and preserved list context. Item pages group live prices, price history and metadata, retain offer variants and sources, and show related catalog items with active listings. Local watchlist and local assets remain in place.

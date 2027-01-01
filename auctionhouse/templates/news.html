@@ -1,2 +1,28 @@
 {% extends "base.html" %}{% block title %}Blueposts & Prognosen · AuctionHouse{% endblock %}
-{% block body %}<div class="heading"><h1>Bluepost Tracker &amp; Market Intelligence</h1><p class="muted">Offizielle Quellen, versionierte Prognosen und gemessene Auswirkungen</p></div><div class="dashboard-grid"><section class="panel"><h2>Marktereignisse</h2>{% for e in events %}<article class="list-row vertical"><small>{{event_types.get(e.event_type,e.event_type)}} · {{e.announced_at|utc}}</small><h3><a href="/events/{{e.id}}">{{e.title}}</a></h3><p>{{e.prediction.summary}}</p><small>{{'Inkrafttreten bestätigt: '+(e.effective_at|utc) if e.effective_confirmed else 'Tatsächliches Inkrafttreten noch nicht bestätigt'}}</small></article>{% else %}<div class="empty">Noch keine Marktereignisse klassifiziert.</div>{% endfor %}</section><section class="panel"><h2>Offizielle Quellen</h2>{% for p in posts %}<article class="list-row vertical"><a href="{{p.url}}" target="_blank" rel="noopener noreferrer">{{p.title}}</a><small>{{p.published_at|utc}} · Originalquelle</small>{% for r in p.related %}<small>{{relation_labels.get(r.kind,r.kind)}}{% if r.shared_lines %} ({{r.shared_lines}} gleiche Textabschnitte){% endif %}: <a href="{{r.url}}" target="_blank" rel="noopener noreferrer">{{r.title}}</a></small>{% endfor %}</article>{% else %}<div class="empty">Noch keine Beiträge erfasst. Quellenstatus unter System.</div>{% endfor %}</section></div>{% endblock %}
+{% block body %}
+<div class="heading"><h1>Blueposts &amp; Marktanalyse</h1><p class="muted">Offizielle Blizzard-Beiträge · Forenthemen zusammengefasst · getrennte Ereignisprognosen</p></div>
+<div class="dashboard-grid">
+<section class="panel"><h2>Offizielle Quellen</h2>
+<p class="muted">Pro Thema eine Karte. Identische erfasste Texte werden zusammen angezeigt; unterschiedliche Antworten und Quellen bleiben erhalten.</p>
+{% for p in posts %}
+<article class="list-row vertical news-topic">
+  <h3><a href="{{p.url}}" target="_blank" rel="noopener noreferrer">{{p.title}}</a></h3>
+  <small>{{p.time_label}}: {{p.activity_at|utc}} · {{p.source_count}} unterschiedliche Beiträge · {{p.revision_count}} gespeicherte Fassungen</small>
+  <details{% if p.source_count==1 and p.posts[0].alternatives %} open{% endif %}><summary>Beiträge &amp; Originalquellen</summary>
+    {% for entry in p.posts %}
+    <div class="list-row vertical">
+      <a href="{{entry.url}}" target="_blank" rel="noopener noreferrer">{{'Forumsbeitrag #' ~ entry.post_number if entry.post_number else 'Offizieller Artikel'}}</a>
+      <small>{{entry.time_label}}: {{entry.activity_at|utc}}{% if entry.source_created_at and entry.source_updated_at and entry.source_updated_at>entry.source_created_at %} · Erstveröffentlichung: {{entry.source_created_at|utc}}{% endif %} · {{entry.revision_count}} Fassungen</small>
+      {% for alt in entry.alternatives %}<small>Identischer erfasster Text: <a href="{{alt.url}}" target="_blank" rel="noopener noreferrer">{{alt.title}}{% if alt.post_number %} (#{{alt.post_number}}){% endif %}</a></small>{% endfor %}
+    </div>
+    {% endfor %}
+  </details>
+</article>
+{% else %}<div class="empty">Noch keine Beiträge erfasst. Quellenstatus unter <a href="{{url_for('system')}}">System</a>.</div>{% endfor %}
+</section>
+<section class="panel"><h2>Marktereignisse</h2>{% for g in event_groups %}
+<article class="list-row vertical"><h3>{{g.title}}</h3>
+{% for e in g.events %}<div class="list-row vertical"><small>{{event_types.get(e.event_type,e.event_type)}} · {{e.announced_at|utc}}</small><a href="/events/{{e.id}}">Analyse vom {{e.created_at|utc}}</a><p>{{e.prediction.summary}}</p><small>{{'Inkrafttreten bestätigt: '+(e.effective_at|utc) if e.effective_confirmed else 'Tatsächliches Inkrafttreten noch nicht bestätigt'}}</small></div>{% endfor %}
+</article>
+{% else %}<div class="empty">Noch keine Marktereignisse klassifiziert.</div>{% endfor %}</section>
+</div>{% endblock %}
