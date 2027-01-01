@@ -139,7 +139,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTooltip();});too
   const identity=(id,variant)=>id+":"+(variant||"");
   document.querySelectorAll("[data-watch-item]").forEach(button=>{
     const id=Number(button.dataset.watchItem),name=button.dataset.watchName||"Item #"+id,variant=button.dataset.watchVariant||"";
-    const update=()=>{const found=load().some(r=>identity(r.id,r.variant)===identity(id,variant));button.textContent=found?"★ Beobachtet":"☆ Beobachten";button.setAttribute("aria-pressed",String(found));};
+    const update=()=>{const found=load().some(r=>identity(r.id,r.variant)===identity(id,variant));button.textContent=button.classList.contains("market-star")?(found?"★":"☆"):(found?"★ Beobachtet":"☆ Beobachten");button.setAttribute("aria-pressed",String(found));};
     update();
     button.addEventListener("click",()=>{
       let rows=load(),index=rows.findIndex(r=>identity(r.id,r.variant)===identity(id,variant));

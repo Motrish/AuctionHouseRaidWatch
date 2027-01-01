@@ -151,7 +151,8 @@ def create_app(settings=None):
                     {"id":report["observation_id"]} if report and not historical_report else None)
                 posts=c.execute("SELECT title,url,published_at FROM news ORDER BY published_at DESC LIMIT 5").fetchall()
                 return render_template("market_dashboard.html",shot=full,fresh=market_read.fresh(full),
-                    rows=rows[:15],total=total,state=state,run=run,report=report,historical_report=historical_report,report_cards=report_cards,posts=posts)
+                    rows=rows[:15],total=total,state=state,run=run,report=report,historical_report=historical_report,report_cards=report_cards,posts=posts,
+                    browse_tree=market_read.browse_tree(c,full),browse_args={})
             shot,rows=overview(c,s,catalog)
             report=latest_analysis(c,s,"market","all")
             fresh=is_fresh(shot)
@@ -174,7 +175,8 @@ def create_app(settings=None):
                 cats=c.execute("SELECT DISTINCT coalesce(category,'Unbekannt') AS name FROM market_items ORDER BY 1").fetchall()
                 qualities=c.execute("SELECT DISTINCT coalesce(quality,'Unbekannt') AS name FROM market_items ORDER BY 1").fetchall()
                 return render_template("market_full.html",shot=full,fresh=market_read.fresh(full),rows=rows,total=total,page=page,
-                  pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),categories=cats,qualities=qualities)
+                  pages=max(1,(total+market_read.PAGE_SIZE-1)//market_read.PAGE_SIZE),categories=cats,qualities=qualities,browse_tree=market_read.browse_tree(c,full),
+                  browse_args=market_read.browse_args(request.args))
             shot,rows=overview(c,s,catalog)
         query=request.args.get("q","")[:100].casefold()
         cat=request.args.get("category","")
@@ -279,7 +281,9 @@ def create_app(settings=None):
                 _,run=recipe_read.current(c)
                 relations=recipe_read.item_relationships(c,run,item_id,full)
                 return render_template("market_item.html",row=current,shot=full,fresh=market_read.fresh(full),
-                    variants=variants,offers=offers,variant=variant,relations=relations)
+                    variants=variants,offers=offers,variant=variant,relations=relations,
+                    browse_tree=market_read.browse_tree(c,full),browse_args=market_read.browse_args(request.args),
+                    related=market_read.related_items(c,s,full,current))
         if item_id not in catalog:
             abort(404)
         with connect(s) as c:

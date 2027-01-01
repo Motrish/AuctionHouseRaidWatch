@@ -82,3 +82,51 @@ body {font-size:14px;line-height:1.55}
 .market-wide-filter{display:flex;flex-wrap:wrap;align-items:end;gap:.7rem}
 .market-wide-filter label{flex:1 1 125px;min-width:0}
 .market-wide-filter input,.market-wide-filter select{width:100%;min-width:0}
+
+/* RC25: horizontal module navigation and category-led market workspace. */
+.main-navigation {background:var(--sidebar);border-bottom:1px solid var(--line)}
+.main-navigation .market-nav {display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:14px;max-width:var(--width);margin:auto;padding:6px 24px;position:static;overflow-x:auto;min-height:0;scrollbar-width:thin}
+.main-navigation .nav-group {display:flex;gap:4px;flex-shrink:0;align-items:center;flex-wrap:nowrap}
+.main-navigation .nav-label {display:none}
+.main-navigation .market-nav a {white-space:nowrap;overflow-wrap:normal;padding:8px 11px;border-radius:5px}
+.main-navigation .market-nav a[aria-current=page] {padding-left:11px;box-shadow:inset 0 -3px var(--gold)}
+.market-layout {display:block;min-height:calc(100vh - 116px)}
+.browse-workspace {display:grid;grid-template-columns:224px minmax(0,1fr);align-items:start;gap:18px;margin:16px 0}
+.browse-rail,.browse-body {min-width:0}
+.browse-drawer {margin-bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.browse-drawer-title {padding:12px;font-weight:750;color:var(--text);cursor:pointer;background:var(--raised)}
+.browse-drawer-title span {float:right;color:var(--muted);font-size:12px}
+.browse-tree {display:block;min-height:0;padding:6px;max-height:70vh;overflow-y:auto;scrollbar-width:thin}
+.browse-tree a {display:flex;gap:8px;justify-content:space-between;align-items:center;border-radius:4px;color:var(--text);padding:7px 8px;overflow-wrap:anywhere;line-height:1.35}
+.browse-tree a:hover {background:var(--raised);text-decoration:none}
+.browse-tree a[aria-current=page] {color:var(--gold);background:var(--inset);box-shadow:inset 3px 0 var(--gold);font-weight:700}
+.browse-group {border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.browse-group summary {padding:9px 5px;cursor:pointer;font-weight:650;font-size:13px;color:var(--text);overflow-wrap:anywhere}
+.browse-group[open] summary {color:var(--gold)}
+.browse-group summary .browse-count {float:right;margin-left:4px}
+.browse-count {color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums;flex-shrink:0}
+.browse-tree .browse-child,.browse-tree .browse-parent {padding-left:20px;font-size:12px}
+.browse-tree .browse-parent {font-weight:700}
+.browse-note {padding:6px 12px 10px;font-size:11px}
+.browse-filters {display:grid;gap:10px;padding:12px}
+.browse-filters input,.browse-filters select {width:100%;min-width:0;font-size:12px;padding:6px 8px;min-height:34px}
+.browse-filters fieldset {margin:0;padding:0;border:0;min-width:0}
+.browse-filters legend {font-size:13px;color:var(--muted);margin-bottom:4px}
+.filter-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.browse-body>.panel:first-of-type {margin-top:0}
+.market-trail {display:flex;flex-direction:row;align-items:center;justify-content:flex-start;flex-wrap:wrap;min-height:0;padding:0 0 12px;font-size:12px;gap:7px;color:var(--muted)}
+.market-item-header {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+.market-item-header h1 {margin:0}
+.item-market-price {text-align:right}
+.item-market-price strong {display:block;color:var(--gold);font-size:26px;font-variant-numeric:tabular-nums;margin:3px 0 7px}
+.item-analysis-grid {display:grid;grid-template-columns:minmax(0,2fr) minmax(220px,1fr);gap:12px;align-items:start}
+.item-analysis-grid>.panel {margin:0}
+.item-facts p {margin:4px 0;line-height:1.42;font-size:13px}
+.market-star {padding:4px 7px;min-height:30px;font-size:15px;min-width:32px}
+.market-star[aria-pressed=true] {color:var(--gold)}
+.related-market-items {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.related-market-items>div {padding:8px;border:1px solid var(--line);border-radius:5px}
+.browse-body .dashboard-grid {margin-top:0;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+@media(max-width:1250px){.browse-body .dashboard-grid {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1000px){.browse-workspace {grid-template-columns:200px minmax(0,1fr);gap:12px}.item-analysis-grid {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.main-navigation .market-nav {padding:5px 12px;gap:6px}.browse-workspace {display:block}.browse-tree {max-height:250px}.browse-filters {grid-template-columns:repeat(2,minmax(0,1fr))}.browse-drawer {margin-bottom:10px}.market-item-header {align-items:flex-start}.item-market-price {text-align:left}.market-trail {margin-top:14px}.browse-body .stats {grid-template-columns:repeat(2,minmax(0,1fr))}}

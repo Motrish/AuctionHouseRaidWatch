@@ -13,8 +13,7 @@
   </form>
   <div class="topbar-tools"><span class="market-scope"><span class="scope-dot" aria-hidden="true"></span>{{market_label}}</span><button class="ghost" id="theme" type="button" aria-label="Farbschema umschalten">◐</button></div>
 </div></header>
-<div class="market-layout">
-<aside class="market-sidebar"><nav aria-label="Hauptnavigation" class="market-nav">
+<div class="main-navigation"><nav aria-label="Hauptnavigation" class="market-nav">
   <div class="nav-group"><span class="nav-label">Markt</span>
     <a href="{{url_for('dashboard')}}" {% if request.endpoint=='dashboard' %}aria-current="page"{% endif %}>Übersicht</a>
     <a href="{{url_for('items')}}" {% if request.endpoint in ['items','item'] %}aria-current="page"{% endif %}>Auktionshaus</a>
@@ -30,7 +29,7 @@
   <div class="nav-group"><span class="nav-label">System</span>
     <a href="{{url_for('system')}}" {% if request.path=='/system' %}aria-current="page"{% endif %}>Daten &amp; Diagnose</a>
   </div>
-</nav></aside>
-<div class="market-content"><main id="content" tabindex="-1">{% block body %}{% endblock %}</main>
+</nav></div>
+<div class="market-layout"><div class="market-content"><main id="content" tabindex="-1">{% block body %}{% endblock %}</main>
 <footer class="market-footer">AuctionHouse v{{ version }} · <a href="https://github.com/Motrish/AuctionHouseRaidWatch" rel="noopener noreferrer">GitHub</a> · Datenquelle: Blizzard Game Data API</footer></div>
 </div></body></html>
