@@ -1,3 +1,7 @@
+## 2.0.0rc23
+
+- Bound the optional full-market AI history to the latest observation per UTC hour across seven days, independent of poll frequency. Use the existing observation/item primary key for bounded historical reads, label the sampling method, and identify a historical-reference query timeout separately from provider transport errors. No increase to the KI daily budget or request frequency.
+
 ## 2.0.0rc22
 
 - Direct recipe coverage diagnostic compares API-indexed and published IDs per profession, lists missing fields, quarantined recipe IDs and referenced item API gaps; source build and game-wide completeness remain explicitly unknown. Atomic publication audit records exact added/changed/missing IDs, including catalog reuse. Recover an abandoned running marker only after acquiring the exclusive database lock and waiting at least five minutes from the previous start; never bypass persisted rate-limit deadlines.
