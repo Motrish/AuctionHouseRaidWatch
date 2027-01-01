@@ -1,3 +1,7 @@
+## 2.0.0rc24
+
+- Prioritize commonly offered goods in scheduled full-market AI reports: rank by median buyable listing count (50%), median offered quantity (30%) and presence across observed hourly snapshots (20%). Reserve 20 places for the highest-ranked items and up to 10 for price deviations of at least 15% within the remainder of the top 200; fill unused places by activity. Preserve the 30-item cap, existing 7-day reference and daily quota, snapshot/model deduplication and user-requested item analysis. Clearly label offer activity as distinct from completed sales; historical reports retain their original selection labels.
+
 ## 2.0.0rc23
 
 - Bound the optional full-market AI history to the latest observation per UTC hour across seven days, independent of poll frequency. Use the existing observation/item primary key for bounded historical reads, label the sampling method, and identify a historical-reference query timeout separately from provider transport errors. No increase to the KI daily budget or request frequency.
