@@ -11,7 +11,7 @@ from .market_runtime import capture_runtime, refresh_market_metadata
 from .recipe_visuals import refresh_recipe_visuals
 from .ai import market_report, require_provider_ready
 from .full_market_ai import generate as full_market_report
-from .news import forum_posts,hotfix_post,reconcile_news
+from .news import forum_posts,hotfix_post,reconcile_news,tracked_forum_topics
 from .events import process_news,process_checks
 from .http import TransportError
 from .item_visuals import CATEGORY_REPRESENTATIVES
@@ -146,7 +146,9 @@ def collect_news(s):
     details=[]
     count=0
     fields=("source_key","revision","topic","title","url","published_at","body")
-    for source_name,fn in (("forum_posts",forum_posts),("hotfix_post",hotfix_post)):
+    with connect(s) as c:
+        tracked=tracked_forum_topics(c)
+    for source_name,fn in (("forum_posts",lambda:forum_posts(tracked)),("hotfix_post",hotfix_post)):
         try:
             records=fn()
             if not isinstance(records,list) or any(
@@ -156,13 +158,29 @@ def collect_news(s):
             inserted=0
             with connect(s) as c:
                 for n in records:
-                    result=c.execute("""INSERT INTO news(source_key,revision,topic,title,url,published_at,observed_at,body)
-                       VALUES(%s,%s,%s,%s,%s,%s,now(),%s) ON CONFLICT DO NOTHING""",
-                       tuple(n[k] for k in fields))
+                    created=n.get("source_created_at")
+                    updated=n.get("source_updated_at")
+                    result=c.execute("""INSERT INTO news(source_key,revision,topic,title,url,published_at,observed_at,body,source_created_at,source_updated_at)
+                       VALUES(%s,%s,%s,%s,%s,%s,now(),%s,%s,%s) ON CONFLICT DO NOTHING""",
+                       (*[n[k] for k in fields],created,updated))
                     inserted+=result.rowcount
+                    if not result.rowcount and (created or updated):
+                        # Enrich date metadata on previously imported revisions;
+                        # never rewrite original event anchors or raw observation history.
+                        c.execute("""UPDATE news SET source_created_at=coalesce(%s,source_created_at),
+                           source_updated_at=greatest(%s,source_updated_at)
+                           WHERE source_key=%s AND revision=%s AND
+                           (source_created_at IS DISTINCT FROM coalesce(%s,source_created_at)
+                            OR source_updated_at IS DISTINCT FROM greatest(%s,source_updated_at))""",
+                           (created,updated,n["source_key"],n["revision"],created,updated))
             # Only count records after the source transaction committed successfully.
             count+=inserted
             details.append(f"{source_name}: {len(records)} observed, {inserted} new")
+            if source_name=="forum_posts":
+                if not records:
+                    errors.append("forum_posts: no verified staff posts in bounded scan")
+                if getattr(records,"failed",0):
+                    errors.append(f"forum_posts: {records.failed} topic fetch failures")
         except (TransportError,ValueError,TypeError,KeyError) as exc:
             errors.append(f"{source_name}: {type(exc).__name__}")
     with connect(s) as c:

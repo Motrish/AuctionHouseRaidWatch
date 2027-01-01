@@ -270,6 +270,11 @@ MIGRATIONS = (
         );
         CREATE INDEX blizzard_recipe_publications_recent ON blizzard_recipe_publications(id DESC);
     """),
+    (12, "news_source_dates", """
+        ALTER TABLE news ADD COLUMN source_created_at timestamptz;
+        ALTER TABLE news ADD COLUMN source_updated_at timestamptz;
+        CREATE INDEX news_topic_recent ON news(topic, observed_at DESC);
+    """),
 )
 
 

@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime,timezone,timedelta
 from auctionhouse.events import checkpoint_plan,classify
-from auctionhouse.news import extract_posts,digest,plain,hotfix_post
+from auctionhouse.news import extract_posts,digest,plain,hotfix_post,group_news,forum_posts
 from auctionhouse.catalog import load_catalog
 from auctionhouse.ai import market_report
 from unittest.mock import patch
@@ -30,7 +30,11 @@ class EventTests(unittest.TestCase):
         a=extract_posts(topic,[post])[0]
         self.assertEqual(a["body"],"Text")
         post["cooked"]="<p>Edited</p>"
-        self.assertNotEqual(a["revision"],extract_posts(topic,[post])[0]["revision"])
+        post["updated_at"]="2026-01-02T10:00:00Z"
+        updated=extract_posts(topic,[post])[0]
+        self.assertNotEqual(a["revision"],updated["revision"])
+        self.assertEqual(updated["source_created_at"],a["published_at"])
+        self.assertEqual(updated["source_updated_at"],updated["published_at"])
     def test_hotfix_returns_news_collection(self):
         html=b"<html><p>Here you will find a list of hotfixes.</p><h2>Hotfixes</h2><p>Raid update</p></html>"
         with patch("auctionhouse.news.request",return_value=(html,{})):
@@ -41,6 +45,43 @@ class EventTests(unittest.TestCase):
         self.assertIn("Raid update",result[0]["body"])
         self.assertEqual(result[0]["revision"],digest(result[0]["body"]))
         self.assertIsNotNone(result[0]["published_at"].tzinfo)
+    def test_group_by_topic_not_title_and_exact_text_only(self):
+        day=datetime(2026,1,1,tzinfo=timezone.utc)
+        common="A long verified announcement about a change to the raid encounter and its rewards."
+        def row(pid,topic,body,offset=0):
+            return {"source_key":f"forum:{pid}","revision":digest(body),"topic":f"forum:{topic}",
+                    "title":"Same title","url":f"https://us.forums.blizzard.com/en/wow/t/{topic}/{pid}",
+                    "body":body,"published_at":day+timedelta(days=offset),"first_observed":day,
+                    "source_created_at":day+timedelta(days=offset),"source_updated_at":None,"revision_count":1}
+        cards=group_news([row(1,10,common),row(2,10,"A genuine different reply",1),
+                          row(3,20,common),row(4,30,"A different announcement with the same title")])
+        self.assertEqual(len(cards),2)
+        card=next(x for x in cards if x["topic"]=="forum:10")
+        self.assertEqual(card["source_count"],2)
+        self.assertEqual(card["posts"][0]["post_number"],2)
+        self.assertEqual(card["posts"][1]["alternatives"][0]["source_key"],"forum:3")
+        self.assertEqual(card["time_label"],"Veröffentlicht")
+    def test_forum_scans_pinned_known_and_recent(self):
+        post={"id":1001,"topic_id":99,"post_number":1,"created_at":"2026-01-01T10:00:00Z",
+              "staff":True,"cooked":"<p>Verified update</p>"}
+        def fetch(url,**kwargs):
+            if "latest.json" in url:
+                return {"topic_list":{"topics":[{"id":i} for i in range(1,15)]+[{"id":98,"pinned":True}]}},{}
+            tid=int(url.rsplit("/",1)[1].split(".")[0])
+            return {"id":tid,"title":"Fixture","post_stream":{"posts":[post] if tid==99 else [],"stream":[]}},{}
+        with patch("auctionhouse.news.json_request",side_effect=fetch) as requested:
+            result=forum_posts([99])
+        self.assertEqual([x["source_key"] for x in result],["forum:1001"])
+        self.assertTrue(any("/t/98.json" in call.args[0] for call in requested.call_args_list))
+        self.assertLessEqual(requested.call_count,23)
+        self.assertEqual(result.failed,0)
+    def test_hotfix_metadata_and_footer_excluded(self):
+        html=b'<meta property="article:published_time" content="2026-01-01T10:00:00Z"><article><p>Here you will find a list of hotfixes.</p><p>Change</p></article><footer>Unrelated footer</footer>'
+        with patch("auctionhouse.news.request",return_value=(html,{})):
+            result=hotfix_post()[0]
+        self.assertNotIn("Unrelated footer",result["body"])
+        self.assertEqual(result["source_created_at"],datetime(2026,1,1,10,tzinfo=timezone.utc))
+        self.assertIsNone(result["source_updated_at"])
     def test_model_cannot_override_signal(self):
         with patch("auctionhouse.ai.ask",return_value={"summary":"Summary","items":[{"item_id":1,"advice":"buy","reason":"fake"},{"item_id":1,"advice":"normal","reason":"correct"},{"item_id":999,"advice":"normal","reason":"fake"}]}):
             out=market_report(None,[{"item_id":1,"signal":"normal"}],"item")
