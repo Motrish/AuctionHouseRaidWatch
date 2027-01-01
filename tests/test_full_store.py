@@ -341,7 +341,7 @@ class FullStoreIntegration(unittest.TestCase):
         self.assertIn("Kristalle",html)
         self.assertIn("/items/20725?category=Material",html)
         html=client.get("/items/20725?category=Material&subclass=Kristalle").get_data(as_text=True)
-        self.assertIn('class="market-item-header"',html)
+        self.assertIn('class="panel market-item-header"',html)
         self.assertIn("/items?category=Material",html)
         self.assertIn("Zurück zu Ergebnissen",html)
         for query,expected in (("output=item",1),("output=no_item",0),("source=unknown",1),("mechanics=1",0),
