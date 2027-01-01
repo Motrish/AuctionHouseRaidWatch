@@ -273,7 +273,7 @@ class FullStoreIntegration(unittest.TestCase):
             c.execute("INSERT INTO blizzard_recipe_state(singleton,status,detail) VALUES(true,'running','fixture')")
             run=publish(c,report,plan_discovery(now()))
             from psycopg.types.json import Jsonb
-            c.execute("UPDATE market_items SET name_de='Fixture Item',category='Material',quality='Rare',tooltip=%s WHERE item_id=20725",
+            c.execute("UPDATE market_items SET name_de='Fixture Item',category='Material',subclass='Kristalle',item_level=60,quality='Rare',tooltip=%s WHERE item_id=20725",
                       (Jsonb({"lines":["Fixture output description"]}),))
             c.execute("UPDATE market_items SET tooltip=%s WHERE item_id=999999",(Jsonb({"lines":["Fixture reagent description"]}),))
         client=create_app(self.s).test_client()
@@ -329,10 +329,21 @@ class FullStoreIntegration(unittest.TestCase):
         market=client.get("/api/v2/items?q=20725").json
         self.assertEqual(market["total"],1)
         self.assertEqual(market["items"][0]["minimum"],34)
-        for query,expected in (("availability=buyable",1),("availability=not_buyable",0),
+        for query,expected in (("category=Material&subclass=Kristalle",1),("category=Material&subclass=Wrong",0),
+                               ("min_level=60&max_level=60",1),("min_level=61",0),
+                               ("availability=buyable",1),("availability=not_buyable",0),
                                ("max_price=0",0),("min_price=34&max_price=34",1)):
             self.assertEqual(client.get("/api/v2/items?q=20725&"+query).json["total"],expected)
         self.assertEqual(client.get("/api/v2/items?min_price=100&max_price=50").status_code,400)
+        self.assertEqual(client.get("/api/v2/items?min_level=70&max_level=60").status_code,400)
+        html=client.get("/items?category=Material&subclass=Kristalle").get_data(as_text=True)
+        self.assertIn('class="browse-tree"',html)
+        self.assertIn("Kristalle",html)
+        self.assertIn("/items/20725?category=Material",html)
+        html=client.get("/items/20725?category=Material&subclass=Kristalle").get_data(as_text=True)
+        self.assertIn('class="market-item-header"',html)
+        self.assertIn("/items?category=Material",html)
+        self.assertIn("Zurück zu Ergebnissen",html)
         for query,expected in (("output=item",1),("output=no_item",0),("source=unknown",1),("mechanics=1",0),
                                ("source=Drop",0),("category=Fixture&profession=1",1),
                                ("category=Wrong",0)):

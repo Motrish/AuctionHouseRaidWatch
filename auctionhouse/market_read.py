@@ -65,6 +65,7 @@ LEFT JOIN LATERAL (
 def page(c,s,shot,args):
     q=str(args.get("q",""))[:100].strip()
     category=str(args.get("category",""))[:100]
+    subclass=str(args.get("subclass",""))[:100]
     quality=str(args.get("quality",""))[:100]
     try:
         index=max(1,min(100000,int(args.get("page",1))))
@@ -75,6 +76,10 @@ def page(c,s,shot,args):
                 max_price is not None and not min_price<=max_price<=10**15):
             raise ValueError()
         selected=int(args.get("item") or 0)
+        min_level=int(args.get("min_level") or 0)
+        max_level=int(args["max_level"]) if args.get("max_level") not in (None,"") else None
+        if not 0<=min_level<=10000 or (max_level is not None and not min_level<=max_level<=10000):
+            raise ValueError()
     except (TypeError,ValueError):
         raise ValueError("Invalid market filter") from None
     sort=args.get("sort","units")
@@ -83,12 +88,14 @@ def page(c,s,shot,args):
     # Escape LIKE wildcards; literal query including Umlauts.
     pattern="%"+q.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%"
     clauses=["(%s='' OR i.item_id::text=%s OR i.name_de ILIKE %s OR i.name_en ILIKE %s)",
-             "(%s='' OR coalesce(i.category,'Unbekannt')=%s)",
+             "(%s='' OR coalesce(nullif(i.category,''),'Unbekannt')=%s)",
+             "(%s='' OR coalesce(nullif(i.subclass,''),'Unbekannt')=%s)",
+             "(%s=0 OR i.item_level>=%s)", "(%s::integer IS NULL OR i.item_level<=%s)",
              "(%s='' OR coalesce(i.quality,'Unbekannt')=%s)",
              "(%s=0 OR i.item_id=%s)",
              "(%s=0 OR h.minimum>=%s)","(%s::bigint IS NULL OR h.minimum<=%s)",
              "(%s=0 OR h.units>=%s)"]
-    params=(q,q,pattern,pattern,category,category,quality,quality,selected,selected,
+    params=(q,q,pattern,pattern,category,category,subclass,subclass,min_level,min_level,max_level,max_level,quality,quality,selected,selected,
             min_price,min_price,max_price,max_price,min_units,min_units)
     availability=args.get("availability","")
     if availability=="buyable":
@@ -103,6 +110,41 @@ def page(c,s,shot,args):
     sql+="SELECT i.*,past.reference,past.samples,day.previous24 FROM selected i "+HISTORY+" ORDER BY "+SORTS[sort].replace("h.","i.")+",i.item_id"
     result=c.execute(sql,(sid,*params,PAGE_SIZE,(index-1)*PAGE_SIZE,sid,shot["observed_at"],shot["observed_at"],shot["observed_at"],shot["observed_at"])).fetchall()
     return [row_view(r,s.item_locale) for r in result],total,index
+
+
+# Catalog metadata from Blizzard, never guessed from price or name.
+BROWSE_FILTERS=("q","category","subclass","quality","sort","min_price","max_price",
+                "availability","min_units","min_level","max_level","item","page")
+
+
+def browse_args(args):
+    """Only transport known list filters through item/variant navigation."""
+    return {key:str(args.get(key))[:100] for key in BROWSE_FILTERS if args.get(key) not in (None,"")}
+
+
+def browse_tree(c,shot):
+    sid=shot["observation_id"] if shot else 0
+    rows=c.execute("""SELECT coalesce(nullif(i.category,''),'Unbekannt') AS category,
+       coalesce(nullif(i.subclass,''),'Unbekannt') AS subclass,
+       count(*) AS total,count(h.item_id) AS offered
+       FROM market_items i LEFT JOIN full_market_item_history h
+       ON h.item_id=i.item_id AND h.observation_id=%s GROUP BY 1,2 ORDER BY 1,2""",(sid,)).fetchall()
+    groups={}
+    for row in rows:
+        node=groups.setdefault(row["category"],{"name":row["category"],"offered":0,"total":0,"children":[]})
+        node["total"]+=row["total"]
+        node["offered"]+=row["offered"]
+        node["children"].append({"name":row["subclass"],"offered":row["offered"],"total":row["total"]})
+    return sorted(groups.values(),key=lambda g:(g["name"]=="Unbekannt",g["name"].casefold()))
+
+
+def related_items(c,s,shot,row):
+    if not shot or row.get("category") in (None,"","Unbekannt") or not row.get("subclass"):
+        return []
+    found=c.execute("SELECT "+STATS+" "+BASE+""" WHERE i.category=%s AND i.subclass=%s
+        AND i.item_id<>%s AND h.units>0 ORDER BY h.units DESC,i.item_id LIMIT 8""",
+        (shot["observation_id"],row["category"],row["subclass"],row["item_id"])).fetchall()
+    return [row_view(r,s.item_locale) for r in found]
 
 
 def detail(c,s,shot,item_id):

@@ -1,0 +1,36 @@
+{% macro sidebar(tree,args,active_category='',active_subclass='',qualities=none,show_filters=false) %}
+<aside class="browse-rail" aria-label="Marktkategorien und Filter">
+  <details class="browse-drawer" open>
+    <summary class="browse-drawer-title">Kategorien <span>{{tree|length}}</span></summary>
+    <nav class="browse-tree" aria-label="Gegenstandskategorien">
+      <a class="browse-all" href="{{url_for('items',**dict(args,category='',subclass='',item='',page=1))}}" {% if not active_category %}aria-current="page"{% endif %}>Alle Gegenstände</a>
+      {% for g in tree %}
+      <details class="browse-group" {% if g.name==active_category %}open{% endif %}>
+        <summary><span class="browse-category-name">{{g.name}}</span><span class="browse-count" title="{{g.total}} im Katalog">{{g.offered}}</span></summary>
+        <a class="browse-parent" href="{{url_for('items',**dict(args,category=g.name,subclass='',item='',page=1))}}" {% if active_category==g.name and not active_subclass %}aria-current="page"{% endif %}>Alle {{g.name}}</a>
+        {% for child in g.children %}
+        <a class="browse-child" href="{{url_for('items',**dict(args,category=g.name,subclass=child.name,item='',page=1))}}" {% if active_category==g.name and active_subclass==child.name %}aria-current="page"{% endif %}><span>{{child.name}}</span><span class="browse-count" title="{{child.total}} im Katalog">{{child.offered}}</span></a>
+        {% endfor %}
+      </details>
+      {% endfor %}
+    </nav>
+    <small class="browse-note">Zähler: Item-IDs im aktuellen Snapshot.</small>
+  </details>
+  {% if show_filters %}
+  <details class="browse-drawer" open>
+    <summary class="browse-drawer-title">Filter</summary>
+    <form class="browse-filters" method="get" action="{{url_for('items')}}">
+      <input type="hidden" name="category" value="{{active_category}}"><input type="hidden" name="subclass" value="{{active_subclass}}">
+      <label>Suche<input name="q" value="{{args.get('q','')}}" maxlength="100" placeholder="Name oder Item-ID"></label>
+      <label>Qualität<select name="quality"><option value="">Alle</option>{% for o in qualities %}<option {{'selected' if args.get('quality')==o.name}}>{{o.name}}</option>{% endfor %}</select></label>
+      <label>Sortierung<select name="sort">{% for k,v in [('units','Menge'),('name','Name'),('price','Sofortkauf ↑'),('price_desc','Sofortkauf ↓'),('market','Marktwert'),('new','Neu entdeckt')] %}<option value="{{k}}" {{'selected' if args.get('sort','units')==k}}>{{v}}</option>{% endfor %}</select></label>
+      <fieldset><legend>Gegenstandsstufe</legend><div class="filter-pair"><label>Min<input type="number" name="min_level" min="0" max="10000" value="{{args.get('min_level','')}}"></label><label>Max<input type="number" name="max_level" min="0" max="10000" value="{{args.get('max_level','')}}"></label></div></fieldset>
+      <fieldset><legend>Stückpreis (Kupfer)</legend><div class="filter-pair"><label>Min<input type="number" name="min_price" min="0" value="{{args.get('min_price','')}}"></label><label>Max<input type="number" name="max_price" min="0" value="{{args.get('max_price','')}}"></label></div></fieldset>
+      <label>Verfügbarkeit<select name="availability"><option value="">Alle</option><option value="buyable" {{'selected' if args.get('availability')=='buyable'}}>Sofortkauf vorhanden</option><option value="not_buyable" {{'selected' if args.get('availability')=='not_buyable'}}>Kein Sofortkauf</option></select></label>
+      <label>Min. Menge<input type="number" name="min_units" min="0" value="{{args.get('min_units','')}}"></label>
+      <button type="submit">Filtern</button><a href="{{url_for('items',category=active_category,subclass=active_subclass)}}">Filter zurücksetzen</a>
+    </form>
+  </details>
+  {% endif %}
+</aside>
+{% endmacro %}
