@@ -182,13 +182,63 @@ class FullStoreIntegration(unittest.TestCase):
             report=latest_report(c,s)
             self.assertEqual((report["selected_count"],report["eligible_count"]),(1,1))
             self.assertEqual(report["payload"]["reference_sampling"],"hourly-latest-utc")
+            self.assertEqual(report["payload"]["selection_policy"],"active-market-v1")
+            self.assertEqual((report["payload"]["common_count"],report["payload"]["focus_pool"]),(1,1))
             self.assertEqual(c.execute("SELECT count(*) n FROM analyses").fetchone()["n"],0)
         self.assertIn("KI deaktiviert",generate(replace(s,ai_key="")))
         from auctionhouse.app import create_app
         client=create_app(s).test_client()
         self.assertIn("1 von 1 geeigneten Items ausgewertet",client.get("/").get_data(as_text=True))
         self.assertIn("Fixture reason",client.get("/").get_data(as_text=True))
+        self.assertIn("Fokus: 1 häufig angebotene Items",client.get("/").get_data(as_text=True))
         self.assertIn("Letzter Vollmarktbericht",client.get("/system").get_data(as_text=True))
+
+    def test_ai_focus_on_repeated_offer_activity_not_thin_price_outliers(self):
+        from auctionhouse.full_capture import make_capture
+        from test_full_capture import actual,headers
+        from auctionhouse.db import connect
+        from auctionhouse.market_read import snapshot
+        from auctionhouse.full_market_ai import candidates
+        # 205 eligible IDs: the biggest price spike is deliberately thin.
+        # Another actively offered item has a significant price deviation.
+        common_ids=list(range(100000,100030))
+        middle_ids=list(range(200000,200174))
+        rare_id=300000
+        recent_only=300001
+        for offset in (-4,-3,-2,-1,0):
+            at=AT+timedelta(days=offset)
+            auctions=[]
+            for ident in common_ids+middle_ids+[rare_id]+([recent_only] if offset==0 else []):
+                common=ident in common_ids
+                qty=1000+ident-100000 if common else (30+ident-200000 if ident in middle_ids else 10)
+                price=100+offset
+                if offset==0:
+                    if ident==common_ids[0]:
+                        price=35
+                    if ident==rare_id:
+                        price=100000
+                        qty=100000  # even a transient stock spike is not historical activity
+                    if ident==recent_only:
+                        qty=100000
+                for _ in range(3 if common else 1):
+                    auctions.append({"id":len(auctions)+2,"item":{"id":ident},"quantity":qty,"unit_price":price})
+            result=save_full_market(self.s,make_capture(actual(),headers(at),at+timedelta(minutes=1),
+                {"id":111,"auctions":auctions},headers(at),at+timedelta(minutes=1)))
+            self.assertEqual(result.status,"stored")
+        with connect(self.s) as c:
+            rows,eligible=candidates(c,self.s,snapshot(c,self.s))
+        self.assertEqual((len(rows),eligible),(30,205))
+        self.assertEqual([r["activity_rank"] for r in rows[:20]],list(range(1,21)))
+        self.assertTrue(all(r["item_id"] in common_ids and r["selection"]=="common" for r in rows[:20]))
+        self.assertEqual((rows[20]["item_id"],rows[20]["selection"],rows[20]["signal"]),
+                         (common_ids[0],"opportunity","buy"))
+        self.assertTrue(all(r["selection"]=="common" for r in rows[21:]))
+        self.assertTrue(all(r["activity_rank"]<=200 for r in rows))
+        self.assertNotIn(rare_id,{r["item_id"] for r in rows})
+        self.assertNotIn(recent_only,{r["item_id"] for r in rows})
+        self.assertEqual(rows[0]["typical_listings"],3)
+        self.assertEqual(rows[0]["samples"],4)
+        self.assertEqual(rows[0]["observed_hours"],4)
 
     def test_watchlist_bounded_historical_comparisons(self):
         from auctionhouse.app import create_app

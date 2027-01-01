@@ -82,6 +82,12 @@ def market_report(s,rows,kind):
     task=("Return {summary:string, items:[{item_id:integer, advice:'buy'|'wait'|'normal'|'insufficient',reason:string}]}. "
           "Never contradict the server-computed signal, never recommend buying on a lone outlier. "
           "Use supplied references and sample counts; no forecasts with insufficient data. If historical local time windows are present, explain when buying has historically been cheaper, without guaranteeing future prices.")
+    if kind=="full_market":
+        task+=(" Prioritize the frequently offered items in the common selection; identify meaningful buy/wait "
+               "signals only within the preselected active segment. Typical listings and units describe observed "
+               "buyable offers, not completed sales, buyers, transaction volume or proven demand. "
+               "Activity rank is computed from historical offer depth and presence, not a turnover forecast. "
+               "Do not recommend unrelated items or imply a guaranteed profit.")
     raw=ask(s,task,{"scope":kind,"items":rows})
     allowed={r["item_id"]:r["signal"] for r in rows}
     if not isinstance(raw.get("items"),list):
